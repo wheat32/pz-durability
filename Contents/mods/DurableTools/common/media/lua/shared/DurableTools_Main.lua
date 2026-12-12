@@ -11,7 +11,8 @@ local WearRefund = require "DurableTools/WearRefund"
 -- hooked on every startup event a client, a server or single-player might see.
 local lastSettings = nil
 local function applyScaling()
-    local settings = tostring(Config.durabilityMultiplier()) .. "/" .. tostring(Config.includeFirearms())
+    local settings = tostring(Config.infiniteDurability()) .. "/" .. tostring(Config.durabilityMultiplier())
+        .. "/" .. tostring(Config.includeFirearms())
     if settings == lastSettings then return end
     lastSettings = settings
     ScriptScaling.apply()

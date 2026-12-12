@@ -161,6 +161,80 @@ test("weapons loaded before scaling pick up the new wear chance when used", func
 end)
 
 ---------------------------------------------------------------------------
+-- Infinite durability
+
+test("infinite durability makes wear a one-in-a-million roll", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    SandboxVars.DurableTools = { InfiniteDurability = true }
+    Mock.fire("OnInitGlobalModData")
+    eq(s.hammer.clc, 1000000, "hammer")
+    eq(s.saw.clc, 1000000, "saw")
+    eq(s.pistol.clc, 1000000, "pistol")
+    eq(s.shirt.clc, 20, "shirt untouched")
+    eq(s.generator.clc, 30, "generator untouched")
+    eq(s.apple.clc, 0, "apple untouched")
+end)
+
+test("infinite durability respects the firearms toggle", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    SandboxVars.DurableTools = { InfiniteDurability = true, IncludeFirearms = false }
+    Mock.fire("OnInitGlobalModData")
+    eq(s.pistol.clc, 200, "pistol")
+    eq(s.hammer.clc, 1000000, "hammer")
+end)
+
+test("infinite durability gives back every lost point, with no Maintenance at all", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    SandboxVars.DurableTools = { InfiniteDurability = true, MaintenanceBonusPerLevel = 0 }
+    Mock.fire("OnInitGlobalModData")
+    local player = Mock.Player(0)
+    Mock.players = { player }
+    mod.WearRefund.random = function() error("infinite mode should not roll") end
+    local axe = Mock.Item(s.axe, { condMax = 13, head = 10, headMax = 10, sharp = 1.0 })
+    player.primary = axe
+    mod.WearRefund.onTick()
+    axe.cond, axe.head, axe.sharp = 10, 8, 0.7
+    mod.WearRefund.onTick()
+    eq(axe.cond, 13, "condition")
+    eq(axe.head, 10, "head condition")
+    eq(axe.sharp, 1.0, "sharpness")
+end)
+
+test("infinite durability does not repair tools that were already damaged", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    SandboxVars.DurableTools = { InfiniteDurability = true }
+    Mock.fire("OnInitGlobalModData")
+    local player = Mock.Player(0)
+    Mock.players = { player }
+    local hammer = Mock.Item(s.hammer, { cond = 4 })
+    player.primary = hammer
+    mod.WearRefund.onTick()
+    mod.WearRefund.onTick()
+    eq(hammer.cond, 4, "condition")
+end)
+
+test("turning infinite durability off mid-game brings back the multiplier", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    SandboxVars.DurableTools = { InfiniteDurability = true }
+    Mock.fire("OnInitGlobalModData")
+    local player = Mock.Player(0)
+    Mock.players = { player }
+    local hammer = Mock.Item(s.hammer)
+    player.primary = hammer
+    Mock.fire("OnTick")
+    eq(hammer.clc, 1000000, "held hammer while infinite")
+    SandboxVars.DurableTools = { InfiniteDurability = false }
+    for _ = 1, 300 do Mock.fire("OnTick") end
+    eq(s.hammer.clc, 60, "hammer definition back at x2")
+    eq(hammer.clc, 60, "held hammer back at x2")
+end)
+
+---------------------------------------------------------------------------
 -- Maintenance bonus
 
 test("refund chance formula hits the target life exactly", function()

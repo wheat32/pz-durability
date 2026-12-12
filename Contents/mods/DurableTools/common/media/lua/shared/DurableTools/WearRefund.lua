@@ -56,6 +56,7 @@ local function readState(item)
 end
 
 local function rollPoints(lost, chance)
+    if chance >= 1.0 then return lost end
     local refunded = 0
     for _ = 1, lost do
         if WearRefund.random() < chance then
@@ -65,15 +66,20 @@ local function rollPoints(lost, chance)
     return refunded
 end
 
--- Compare an item's current wear with what was recorded and refund some of the loss.
--- Returns true if anything was given back.
+-- Compare an item's current wear with what was recorded and refund some of the loss
+-- (all of it with infinite durability). Returns true if anything was given back.
 local function settle(player, item, before, after)
+    local infinite = Config.infiniteDurability()
     local bonus = WearRefund.lifeBonus(player)
-    if bonus <= 1.0 then return false end
+    if not infinite and bonus <= 1.0 then return false end
+    local function chanceFor(maxValue)
+        if infinite then return 1.0 end
+        return WearRefund.refundChance(bonus, maxValue)
+    end
     local refunded = false
 
     if after.cond < before.cond and after.cond > 0 then
-        local points = rollPoints(before.cond - after.cond, WearRefund.refundChance(bonus, item:getConditionMax()))
+        local points = rollPoints(before.cond - after.cond, chanceFor(item:getConditionMax()))
         if points > 0 then
             after.cond = after.cond + points
             item:setCondition(after.cond, false)
@@ -82,7 +88,7 @@ local function settle(player, item, before, after)
     end
 
     if before.head and after.head and after.head < before.head and after.head > 0 then
-        local points = rollPoints(before.head - after.head, WearRefund.refundChance(bonus, item:getHeadConditionMax()))
+        local points = rollPoints(before.head - after.head, chanceFor(item:getHeadConditionMax()))
         if points > 0 then
             after.head = after.head + points
             item:setHeadCondition(after.head)
@@ -91,7 +97,8 @@ local function settle(player, item, before, after)
     end
 
     if before.sharp and after.sharp and after.sharp < before.sharp then
-        if WearRefund.random() < WearRefund.refundChance(bonus, nil) then
+        local chance = chanceFor(nil)
+        if chance >= 1.0 or WearRefund.random() < chance then
             after.sharp = before.sharp
             item:setSharpness(after.sharp)
             refunded = true

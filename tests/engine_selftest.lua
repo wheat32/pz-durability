@@ -120,31 +120,79 @@ local function finish()
     print(PREFIX .. string.format("DONE %d passed, %d failed", passed, failed))
 end
 
--- Change the multiplier the way the Admin Panel does, then let the server tick and
--- check the mod re-applied it.
-local function startLiveChangeCheck()
+-- Change sandbox settings the way the Admin Panel does, let the server tick, and
+-- check the mod re-applied them. Each stage waits 400 ticks (the mod checks every 300).
+local function setOption(name, value)
     local sandbox = getSandboxOptions()
-    sandbox:set("DurableTools.DurabilityMultiplier", 3.0)
+    sandbox:set("DurableTools." .. name, value)
     sandbox:toLua()
-    check("SandboxVars sees the new multiplier", SandboxVars.DurableTools.DurabilityMultiplier == 3.0,
-        SandboxVars.DurableTools.DurabilityMultiplier)
+end
 
-    local ticks = 0
-    local function waitForReapply()
+local stages = {
+    {
+        change = function()
+            setOption("DurabilityMultiplier", 3.0)
+            check("SandboxVars sees the new multiplier", SandboxVars.DurableTools.DurabilityMultiplier == 3.0,
+                SandboxVars.DurableTools.DurabilityMultiplier)
+        end,
+        verify = function()
+            check("mid-game change picked up: Hammer 30 -> 90", wearChance("Base.Hammer") == 90, wearChance("Base.Hammer"))
+            check("mid-game change picked up: Saw 10 -> 30", wearChance("Base.Saw") == 30, wearChance("Base.Saw"))
+        end,
+    },
+    {
+        change = function()
+            setOption("InfiniteDurability", true)
+            setOption("MaintenanceBonusPerLevel", 0.0)
+        end,
+        verify = function()
+            check("infinite: Hammer wear chance 1,000,000", wearChance("Base.Hammer") == 1000000, wearChance("Base.Hammer"))
+            check("infinite: Pistol wear chance 1,000,000", wearChance("Base.Pistol") == 1000000, wearChance("Base.Pistol"))
+            check("infinite: Dust mask untouched (1)", wearChance("Base.Hat_DustMask") == 1, wearChance("Base.Hat_DustMask"))
+            local noSkill = {
+                getPerkLevel = function(self, perk) return 0 end,
+                getPrimaryHandItem = function(self) return nil end,
+                getSecondaryHandItem = function(self) return nil end,
+            }
+            local axe = instanceItem("Base.Axe")
+            WearRefund.observe(noSkill, axe)
+            local cond, head = axe:getCondition(), axe:getHeadCondition()
+            axe:setCondition(cond - 3, false)
+            axe:setHeadCondition(head - 2)
+            axe:setSharpness(axe:getSharpness() * 0.5)
+            WearRefund.observe(noSkill, axe)
+            check("infinite: Axe condition fully given back", axe:getCondition() == cond, axe:getCondition())
+            check("infinite: Axe head fully given back", axe:getHeadCondition() == head, axe:getHeadCondition())
+            check("infinite: Axe sharpness given back", axe:getSharpness() > 0.99, axe:getSharpness())
+        end,
+    },
+}
+
+local function startLiveChangeChecks()
+    local stage, ticks = 1, 0
+    stages[1].change()
+    local function onTick()
         ticks = ticks + 1
         if ticks < 400 then return end
-        Events.OnTick.Remove(waitForReapply)
-        check("mid-game change picked up: Hammer 30 -> 90", wearChance("Base.Hammer") == 90, wearChance("Base.Hammer"))
-        check("mid-game change picked up: Saw 10 -> 30", wearChance("Base.Saw") == 30, wearChance("Base.Saw"))
-        finish()
+        ticks = 0
+        local ok, err = pcall(stages[stage].verify)
+        if not ok then check("stage " .. stage .. " crashed: " .. tostring(err), false) end
+        stage = stage + 1
+        if stages[stage] then
+            ok, err = pcall(stages[stage].change)
+            if not ok then check("stage " .. stage .. " setup crashed: " .. tostring(err), false) end
+        else
+            Events.OnTick.Remove(onTick)
+            finish()
+        end
     end
-    Events.OnTick.Add(waitForReapply)
+    Events.OnTick.Add(onTick)
 end
 
 Events.OnServerStarted.Add(function()
     local ok, err = pcall(run)
     if ok then
-        ok, err = pcall(startLiveChangeCheck)
+        ok, err = pcall(startLiveChangeChecks)
     end
     if not ok then
         check("self-test crashed: " .. tostring(err), false)

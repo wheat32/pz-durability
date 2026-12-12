@@ -1,5 +1,13 @@
 VERSION = 1,
 
+option DurableTools.InfiniteDurability
+{
+    type = boolean,
+    default = false,
+    page = DurableTools,
+    translation = DurableTools_InfiniteDurability,
+}
+
 option DurableTools.DurabilityMultiplier
 {
     type = double,

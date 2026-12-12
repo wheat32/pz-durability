@@ -6,6 +6,9 @@
 -- ConditionLowerChanceOneIn on the item definition therefore stretches tool life by
 -- about the same factor for every kind of use (crafting, combat, chopping, digging).
 --
+-- Infinite durability sets the stat so high that a roll almost never comes up;
+-- WearRefund gives back the rare point that still gets through.
+--
 -- The game resets item definitions and Lua together when you leave a save, so the
 -- originals captured here always match the definitions being edited.
 
@@ -16,6 +19,9 @@ local ScriptScaling = {
     knownValues = {}, -- full type -> set of values this mod has seen or applied
     applied = false,
     version = 0,      -- bumped on every apply() so held weapons get re-synced
+    -- 1-in-a-million per use. Kept well below the integer limit because the game
+    -- multiplies it (by up to 6 for light crafting uses).
+    INFINITE_WEAR_CHANCE = 1000000,
 }
 
 function ScriptScaling.scaled(original, multiplier)
@@ -27,6 +33,7 @@ function ScriptScaling.apply()
     if not manager then return end
 
     Config.resetCache()
+    local infinite = Config.infiniteDurability()
     local multiplier = Config.durabilityMultiplier()
     local items = manager:getAllItems()
     local changed, eligible = 0, 0
@@ -44,7 +51,11 @@ function ScriptScaling.apply()
         if original > 0 then
             local target = original
             if Config.isScriptEligible(scriptItem) then
-                target = ScriptScaling.scaled(original, multiplier)
+                if infinite then
+                    target = ScriptScaling.INFINITE_WEAR_CHANCE
+                else
+                    target = ScriptScaling.scaled(original, multiplier)
+                end
                 eligible = eligible + 1
             end
             ScriptScaling.knownValues[fullType][target] = true
@@ -57,7 +68,8 @@ function ScriptScaling.apply()
 
     ScriptScaling.applied = true
     ScriptScaling.version = ScriptScaling.version + 1
-    print(Config.LOG_PREFIX .. string.format("durability x%.2f applied to %d item types (%d updated)", multiplier, eligible, changed))
+    local mode = infinite and "infinite durability" or string.format("durability x%.2f", multiplier)
+    print(Config.LOG_PREFIX .. string.format("%s applied to %d item types (%d updated)", mode, eligible, changed))
 end
 
 -- Weapons (axes, hammers, knives, screwdrivers...) copy the wear chance when they

@@ -5,6 +5,7 @@ local Config = {}
 Config.LOG_PREFIX = "[DurableTools] "
 
 Config.DEFAULTS = {
+    InfiniteDurability = false,
     DurabilityMultiplier = 2.0,
     MaintenanceBonusPerLevel = 5.0,
     IncludeFirearms = true,
@@ -23,6 +24,11 @@ function Config.get(name)
         return Config.DEFAULTS[name]
     end
     return value
+end
+
+-- Tools never wear out. Overrides the multiplier and the Maintenance bonus.
+function Config.infiniteDurability()
+    return Config.get("InfiniteDurability") == true
 end
 
 -- How many times longer tools last for everyone (1.0 = vanilla).
