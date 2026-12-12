@@ -74,14 +74,68 @@ function Mock.Item(scriptItem, opts)
         if self.class == "HandWeapon" or self.class == "Clothing" then return self.clc end
         return self.script:getConditionLowerChance()
     end
-    function it:getHolesNumber() return self.holes end
+    -- Clothing visual: holes and patches per body part index.
+    it.visual = { holes = {} }
+    it.patches = {}
+    function it.visual:getHole(part) return self.holes[part:index()] and 1 or 0 end
+    function it.visual:setHole(part) self.holes[part:index()] = true end
+    function it.visual:removeHole(index) self.holes[index] = nil end
+    function it:getVisual() return self.visual end
+    function it:getHolesNumber()
+        local n = self.holes
+        for _ in pairs(self.visual.holes) do n = n + 1 end
+        return n
+    end
+    function it:getPatchesNumber()
+        local n = 0
+        for _ in pairs(self.patches) do n = n + 1 end
+        return n
+    end
+    function it:getPatchType(part) return self.patches[part:index()] end
     function it:setConditionLowerChance(v) self.clc = v end
     function it:syncItemFields() self.syncs = self.syncs + 1 end
     return it
 end
 
+-- A character's sound emitter: sounds queued this frame, and the ones stopped.
+function Mock.Emitter()
+    local e = { queued = {}, stopped = {} }
+    function e:isPlaying(name) return self.queued[name] == true end
+    function e:stopSoundByName(name)
+        if self.queued[name] then self.stopped[name] = (self.stopped[name] or 0) + 1 end
+        self.queued[name] = nil
+        return 0
+    end
+    function e:queue(name) self.queued[name] = true end
+    return e
+end
+
+function Mock.Zombie(attackDidDamage)
+    local z = { class = "IsoZombie", vars = { AttackDidDamage = attackDidDamage } }
+    function z:getAttackDidDamage() return self.vars.AttackDidDamage == true end
+    return z
+end
+
 function Mock.Player(maintenance)
-    local p = { maintenance = maintenance or 0, primary = nil, secondary = nil, worn = {} }
+    local p = { maintenance = maintenance or 0, primary = nil, secondary = nil, worn = {}, wounds = {} }
+    p.emitter = Mock.Emitter()
+    function p:getEmitter() return self.emitter end
+    function p:getAttackedBy() return self.attackedBy end
+    p.visualSyncs = 0
+    function p:syncVisuals() self.visualSyncs = self.visualSyncs + 1 end
+    function p:getBodyDamage()
+        local player = self
+        return {
+            getBodyPart = function(_, partType)
+                local w = player.wounds[partType] or {}
+                return {
+                    scratched = function() return w.scratched == true end,
+                    isCut = function() return w.cut == true end,
+                    bitten = function() return w.bitten == true end,
+                }
+            end,
+        }
+    end
     function p:getPerkLevel(perk)
         assert(perk == Perks.Maintenance)
         return self.maintenance
@@ -108,6 +162,18 @@ function Mock.install()
     ItemType = { CLOTHING = "clothing", WEAPON = "weapon", NORMAL = "normal" }
     ItemTag = { GENERATOR = "generator" }
     Perks = { Maintenance = "Maintenance" }
+
+    local bloodParts = {}
+    local function bloodPart(i)
+        bloodParts[i] = bloodParts[i] or { index = function() return i end }
+        return bloodParts[i]
+    end
+    BloodBodyPartType = { MAX = bloodPart(17), FromIndex = bloodPart }
+    BodyPartType = {
+        MAX = "MAX",
+        FromIndex = function(i) return "part" .. i end,
+        ToIndex = function(t) assert(t == "MAX"); return 17 end,
+    }
 
     function instanceof(obj, className) return obj.class == className end
     function isClient() return Mock.client end

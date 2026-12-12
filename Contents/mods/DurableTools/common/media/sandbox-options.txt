@@ -43,3 +43,11 @@ option DurableTools.IncludeClothing
     page = DurableTools,
     translation = DurableTools_IncludeClothing,
 }
+
+option DurableTools.FewerBlockedHoles
+{
+    type = boolean,
+    default = true,
+    page = DurableTools,
+    translation = DurableTools_FewerBlockedHoles,
+}

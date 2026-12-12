@@ -10,6 +10,7 @@ Config.DEFAULTS = {
     MaintenanceBonusPerLevel = 5.0,
     IncludeFirearms = true,
     IncludeClothing = true,
+    FewerBlockedHoles = true,
 }
 
 local function clamp(value, low, high)
@@ -50,6 +51,11 @@ end
 -- Shoes, helmets, armor and other worn gear. Holes torn by attacks are left alone.
 function Config.includeClothing()
     return Config.get("IncludeClothing") ~= false
+end
+
+-- Fewer tears when clothing blocks a zombie's attack (single-player only for now).
+function Config.fewerBlockedHoles()
+    return Config.get("FewerBlockedHoles") ~= false
 end
 
 -- Which item definitions get their wear chance scaled. Clothing never does: a shoe's

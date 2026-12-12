@@ -137,6 +137,50 @@ local function run()
     check("around() passes the result through", result == "crafted", result)
     check("around() refunded the saw", saw:getCondition() == saw:getConditionMax(), saw:getCondition())
 
+    -- Fewer holes from blocked attacks. It only runs in single-player, so check the
+    -- pieces that touch real game classes.
+    local HoleGuard = require "DurableTools/HoleGuard"
+    check("hole guard stays off on a server", HoleGuard.isActive() == false)
+    local torso = BloodBodyPartType.Torso_Upper:index()
+    check("clothing and body part indices line up", torso == BodyPartType.ToIndex(BodyPartType.Torso_Upper), torso)
+    check("17 body parts", BodyPartType.ToIndex(BodyPartType.MAX) == 17, BodyPartType.ToIndex(BodyPartType.MAX))
+    local coat = instanceItem("Base.Jacket_LeatherBlack")
+    local before = HoleGuard.snapshot(coat)
+    local holeParts = 0
+    for _ in pairs(before.holeParts) do holeParts = holeParts + 1 end
+    check("snapshot of a real jacket", before.holes == 0 and holeParts == 0, before.holes)
+    coat:getVisual():setHole(BloodBodyPartType.Torso_Upper)
+    coat:setCondition(before.cond - 1, false)
+    check("snapshot sees the new hole", HoleGuard.snapshot(coat).holeParts[torso] == true)
+    HoleGuard.undo({ getEmitter = function() return nil end }, { item = coat, before = before, part = torso })
+    check("undo removes the hole", coat:getHolesNumber() == 0, coat:getHolesNumber())
+    check("undo restores condition", coat:getCondition() == before.cond, coat:getCondition())
+
+    local made, zombie = pcall(function() return IsoZombie.new(getCell()) end)
+    check("made a test zombie", made and zombie ~= nil, made and "" or zombie)
+    if made and zombie then
+        check("zombie counts as IsoZombie", instanceof(zombie, "IsoZombie"))
+        zombie:setAttackDidDamage(true)
+        check("getAttackDidDamage reads true", zombie:getAttackDidDamage() == true)
+        zombie:setAttackDidDamage(false)
+        check("getAttackDidDamage reads false", zombie:getAttackDidDamage() == false)
+        check("getAttackedBy callable", (pcall(function() return zombie:getAttackedBy() end)))
+        local emitter = zombie:getEmitter()
+        check("emitter isPlaying(name) callable", emitter ~= nil
+            and (pcall(function() return emitter:isPlaying("ZombieRipClothing") end)))
+        check("emitter stopSoundByName callable", emitter ~= nil
+            and (pcall(function() return emitter:stopSoundByName("ZombieRipClothing") end)))
+    end
+
+    -- Multiplayer clients resend clothing with the player's own syncVisuals(). Here, on
+    -- the server, it only goes to nearby clients (none), but it shows Lua can call it.
+    local madePlayer, testPlayer = pcall(function() return IsoPlayer.new(getCell()) end)
+    check("made a test player", madePlayer and testPlayer ~= nil, madePlayer and "" or testPlayer)
+    if madePlayer and testPlayer then
+        local synced, err = pcall(function() testPlayer:syncVisuals() end)
+        check("player:syncVisuals() callable", synced, synced and "" or err)
+    end
+
     check("crafting hook installed", type(ISHandcraftAction) == "table" and type(ISHandcraftAction.performRecipe) == "function")
     check("building hook installed", type(ISBuildIsoEntity) == "table" and type(ISBuildIsoEntity.create) == "function")
 end

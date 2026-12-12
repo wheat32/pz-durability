@@ -9,5 +9,7 @@
     "Sandbox_DurableTools_IncludeFirearms": "Include Firearms",
     "Sandbox_DurableTools_IncludeFirearms_tooltip": "When enabled, guns are covered too, by the longer or the infinite durability. Generators are never affected.",
     "Sandbox_DurableTools_IncludeClothing": "Include Clothing & Armor",
-    "Sandbox_DurableTools_IncludeClothing_tooltip": "When enabled, shoes, helmets, armor and other worn gear wear down more slowly too (or never, with infinite durability). Holes torn by zombies and other attacks are not affected, and neither is the chance of hurting your foot when stomping."
+    "Sandbox_DurableTools_IncludeClothing_tooltip": "When enabled, shoes, helmets, armor and other worn gear wear down more slowly too (or never, with infinite durability). Holes torn by attacks are not affected (see the next option), and neither is the chance of hurting your foot when stomping.",
+    "Sandbox_DurableTools_FewerBlockedHoles": "Fewer Holes From Blocked Attacks",
+    "Sandbox_DurableTools_FewerBlockedHoles_tooltip": "When your clothing blocks a zombie's attack but would still tear, the multiplier and Maintenance bonus make the tear less likely, and infinite durability stops it. Attacks that get through always tear, and so does a spot with a patch. Needs Include Clothing & Armor."
 }

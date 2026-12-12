@@ -481,6 +481,251 @@ test("excluded clothing is left completely alone", function()
 end)
 
 ---------------------------------------------------------------------------
+-- Fewer holes from blocked attacks (single-player)
+
+local TORN_PART = 3
+
+local function guardSetup(sandbox, maintenance)
+    local mod = loadMod()
+    mod.HoleGuard = require "DurableTools/HoleGuard"
+    local s = vanillaItems()
+    SandboxVars.DurableTools = sandbox or {}
+    Mock.fire("OnInitGlobalModData")
+    local player = Mock.Player(maintenance or 0)
+    Mock.players = { player }
+    local jacket = Mock.Item(s.shirt, { class = "Clothing", condMax = 10 })
+    player.worn = { jacket }
+    mod.HoleGuard.onTick() -- first look at what's worn
+    return mod, player, jacket, s
+end
+
+-- What the game does when clothing blocks an attack but the outer layer still tears.
+-- An attack that gets through also wounds that body part, in the same frame.
+local function blockedTear(player, item, part, gotThrough)
+    part = part or TORN_PART
+    item.visual.holes[part] = true
+    item.cond = item.cond - 1
+    player.emitter:queue("ZombieRipClothing")
+    player.attackedBy = Mock.Zombie(gotThrough == true)
+    if gotThrough then player.wounds["part" .. part] = { scratched = true } end
+end
+
+local function undone(item) return item:getHolesNumber() == 0 end
+
+test("infinite durability undoes a blocked tear and cancels its sound", function()
+    local mod, player, jacket = guardSetup({ InfiniteDurability = true })
+    blockedTear(player, jacket)
+    mod.HoleGuard.onTick()
+    eq(jacket:getHolesNumber(), 0, "holes")
+    eq(jacket.cond, 10, "condition")
+    eq(player.emitter.stopped.ZombieRipClothing, 1, "rip sound cancelled")
+    eq(player.visualSyncs, 0, "nothing sent in single-player")
+end)
+
+local function undoRate(mod, player, jacket, seed)
+    math.randomseed(seed)
+    local trials, count = 4000, 0
+    for _ = 1, trials do
+        blockedTear(player, jacket)
+        mod.HoleGuard.onTick()
+        if undone(jacket) then count = count + 1 end
+        jacket.visual.holes, jacket.cond = {}, 10
+        player.emitter.queued = {}
+        mod.HoleGuard.onTick()
+    end
+    return count / trials
+end
+
+test("by default blocked attacks tear half as often", function()
+    local mod, player, jacket = guardSetup()
+    near(undoRate(mod, player, jacket, 11), 0.5, 0.03, "share of tears undone")
+end)
+
+test("Maintenance 10 makes blocked attacks tear a third as often", function()
+    local mod, player, jacket = guardSetup(nil, 10)
+    near(undoRate(mod, player, jacket, 12), 2 / 3, 0.03, "share of tears undone")
+end)
+
+test("a kept tear leaves the hole, the condition loss and the sound", function()
+    local mod, player, jacket = guardSetup()
+    mod.WearRefund.random = function() return 0.99 end
+    blockedTear(player, jacket)
+    mod.HoleGuard.onTick()
+    eq(jacket:getHolesNumber(), 1, "holes")
+    eq(jacket.cond, 9, "condition")
+    eq(player.emitter.stopped.ZombieRipClothing, nil, "sound not cancelled")
+end)
+
+test("attacks that got through keep their holes", function()
+    local mod, player, jacket = guardSetup({ InfiniteDurability = true })
+    blockedTear(player, jacket, TORN_PART, true)
+    mod.HoleGuard.onTick()
+    eq(jacket:getHolesNumber(), 1, "holes")
+    eq(player.emitter.stopped.ZombieRipClothing, nil, "sound not cancelled")
+end)
+
+test("a spot with an older wound keeps its hole", function()
+    local mod, player, jacket = guardSetup({ InfiniteDurability = true })
+    player.wounds["part" .. TORN_PART] = { cut = true }
+    blockedTear(player, jacket)
+    mod.HoleGuard.onTick()
+    eq(jacket:getHolesNumber(), 1, "holes")
+end)
+
+test("tears in more than one layer are kept", function()
+    local mod, player, jacket, s = guardSetup({ InfiniteDurability = true })
+    local shirt = Mock.Item(s.shirt, { class = "Clothing", condMax = 10 })
+    player.worn = { shirt, jacket }
+    mod.HoleGuard.onTick()
+    blockedTear(player, jacket)
+    shirt.visual.holes[TORN_PART] = true
+    mod.HoleGuard.onTick()
+    eq(jacket:getHolesNumber(), 1, "jacket holes")
+    eq(shirt:getHolesNumber(), 1, "shirt holes")
+end)
+
+test("a patched spot keeps its hole", function()
+    local mod, player, jacket = guardSetup({ InfiniteDurability = true })
+    jacket.patches[TORN_PART] = { fabric = 1 }
+    mod.HoleGuard.onTick()
+    jacket.patches[TORN_PART] = nil -- the tear takes the patch with it
+    blockedTear(player, jacket)
+    mod.HoleGuard.onTick()
+    eq(jacket:getHolesNumber(), 1, "holes")
+end)
+
+test("holes with no zombie attacker are left alone", function()
+    local mod, player, jacket = guardSetup({ InfiniteDurability = true })
+    blockedTear(player, jacket)
+    player.attackedBy = nil
+    mod.HoleGuard.onTick()
+    eq(jacket:getHolesNumber(), 1, "holes")
+end)
+
+test("holes that come without a rip sound are left alone", function()
+    local mod, player, jacket = guardSetup({ InfiniteDurability = true })
+    blockedTear(player, jacket)
+    player.emitter.queued = {}
+    mod.HoleGuard.onTick()
+    eq(jacket:getHolesNumber(), 1, "holes")
+end)
+
+test("a tear that ruins the garment is kept", function()
+    local mod, player, jacket = guardSetup({ InfiniteDurability = true })
+    jacket.cond = 1
+    mod.HoleGuard.onTick()
+    blockedTear(player, jacket)
+    mod.HoleGuard.onTick()
+    eq(jacket:getHolesNumber(), 1, "holes")
+end)
+
+test("a multiplier of 1 with no Maintenance bonus keeps every tear", function()
+    local mod, player, jacket = guardSetup({ DurabilityMultiplier = 1.0, MaintenanceBonusPerLevel = 0 }, 10)
+    mod.WearRefund.random = function() error("should not roll") end
+    blockedTear(player, jacket)
+    mod.HoleGuard.onTick()
+    eq(jacket:getHolesNumber(), 1, "holes")
+end)
+
+-- Multiplayer: the victim's computer runs the attack. A blocked tear there doesn't
+-- lower condition, and a hit that gets through isn't wounded until the server says so.
+local function clientSetup(sandbox, maintenance)
+    local mod, player, jacket, s = guardSetup(sandbox, maintenance)
+    Mock.client = true
+    mod.HoleGuard.onTick()
+    return mod, player, jacket, s
+end
+
+local function clientTear(player, item, gotThrough)
+    item.visual.holes[TORN_PART] = true
+    player.emitter:queue("ZombieRipClothing")
+    player.attackedBy = Mock.Zombie(gotThrough == true)
+end
+
+test("multiplayer client: a blocked tear is undone and the clothing resent", function()
+    local mod, player, jacket = clientSetup({ InfiniteDurability = true })
+    clientTear(player, jacket)
+    mod.HoleGuard.onTick()
+    eq(jacket:getHolesNumber(), 0, "holes")
+    eq(jacket.cond, 10, "condition")
+    eq(player.emitter.stopped.ZombieRipClothing, 1, "rip sound cancelled")
+    eq(player.visualSyncs, 1, "clothing sent to the server")
+end)
+
+test("multiplayer client: a hit that got through keeps its hole before the wound arrives", function()
+    local mod, player, jacket = clientSetup({ InfiniteDurability = true })
+    clientTear(player, jacket, true)
+    mod.HoleGuard.onTick()
+    eq(jacket:getHolesNumber(), 1, "holes")
+    eq(player.emitter.stopped.ZombieRipClothing, nil, "sound not cancelled")
+    eq(player.visualSyncs, 0, "nothing sent")
+end)
+
+test("multiplayer client: an unreadable attack flag keeps the hole", function()
+    local mod, player, jacket = clientSetup({ InfiniteDurability = true })
+    clientTear(player, jacket)
+    player.attackedBy.getAttackDidDamage = function() error("not exposed") end
+    mod.HoleGuard.onTick()
+    eq(jacket:getHolesNumber(), 1, "holes")
+end)
+
+test("multiplayer client: condition is left to the server", function()
+    local mod, player, jacket = clientSetup({ InfiniteDurability = true })
+    clientTear(player, jacket)
+    jacket.cond = 9 -- the server's own wear arriving in the same tick
+    mod.HoleGuard.onTick()
+    eq(jacket:getHolesNumber(), 0, "holes")
+    eq(jacket.cond, 9, "condition not touched")
+end)
+
+test("multiplayer client: by default blocked attacks tear half as often", function()
+    local mod, player, jacket = clientSetup()
+    math.randomseed(13)
+    local trials, count = 4000, 0
+    for _ = 1, trials do
+        clientTear(player, jacket)
+        mod.HoleGuard.onTick()
+        if undone(jacket) then count = count + 1 end
+        jacket.visual.holes = {}
+        player.emitter.queued = {}
+        mod.HoleGuard.onTick()
+    end
+    near(count / trials, 0.5, 0.03, "share of tears undone")
+end)
+
+test("off on a server, and when the option or clothing coverage is off", function()
+    local cases = {
+        { server = true },
+        { sandbox = { InfiniteDurability = true, FewerBlockedHoles = false } },
+        { sandbox = { InfiniteDurability = true, IncludeClothing = false } },
+    }
+    for n, case in ipairs(cases) do
+        local mod, player, jacket = guardSetup(case.sandbox or { InfiniteDurability = true })
+        Mock.client, Mock.server = case.client == true, case.server == true
+        blockedTear(player, jacket)
+        mod.HoleGuard.onTick()
+        eq(jacket:getHolesNumber(), 1, "holes, case " .. n)
+        eq(player.emitter.stopped.ZombieRipClothing, nil, "sound, case " .. n)
+    end
+end)
+
+test("through the game's tick: an undone tear isn't refunded twice", function()
+    local mod, player, jacket = guardSetup({ InfiniteDurability = true })
+    local messages = {}
+    local realPrint = print
+    print = function(msg) messages[#messages + 1] = tostring(msg) end
+    for _ = 1, 20 do Mock.fire("OnTick") end
+    blockedTear(player, jacket)
+    for _ = 1, 20 do Mock.fire("OnTick") end
+    print = realPrint
+    eq(jacket:getHolesNumber(), 0, "holes")
+    eq(jacket.cond, 10, "condition")
+    for _, msg in ipairs(messages) do
+        assert(not msg:find("failed"), "tick handler error: " .. msg)
+    end
+end)
+
+---------------------------------------------------------------------------
 -- Crafting, building and multiplayer
 
 test("crafting refunds wear on tools kept by the recipe, even if not held", function()

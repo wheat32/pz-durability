@@ -1,11 +1,13 @@
--- Durable Tools: wiring. See DurableTools/ScriptScaling.lua (everyone's multiplier)
--- and DurableTools/WearRefund.lua (Maintenance bonus).
+-- Durable Tools: wiring. See DurableTools/ScriptScaling.lua (everyone's multiplier),
+-- DurableTools/WearRefund.lua (Maintenance bonus and worn gear) and
+-- DurableTools/HoleGuard.lua (fewer tears from blocked attacks).
 
 require "Entity/TimedActions/ISHandcraftAction"
 
 local Config = require "DurableTools/Config"
 local ScriptScaling = require "DurableTools/ScriptScaling"
 local WearRefund = require "DurableTools/WearRefund"
+local HoleGuard = require "DurableTools/HoleGuard"
 
 -- Sandbox settings are known once a world loads. Applying is idempotent, so it is
 -- hooked on every startup event a client, a server or single-player might see.
@@ -35,6 +37,7 @@ local function onTick()
         ticksSinceCheck = 0
         applyScaling()
     end
+    HoleGuard.onTick()
     WearRefund.onTick()
 end
 

@@ -6,7 +6,8 @@ A Project Zomboid (Build 42) mod that makes tools, melee weapons, clothing and a
 - **Maintenance:** each level adds another 5% of tool life on top, so Maintenance 10 gives a further 1.5×. This stacks with the game's own Maintenance bonus.
 - **Infinite durability:** an optional checkbox that stops tools and worn gear wearing out at all.
 - Works for crafting, building, combat, chopping, digging, foraging and smashing. Head condition and sharpness last longer too.
-- **Clothing and armor:** shoes, helmets and other worn gear lose condition more slowly too. Holes torn by zombies and other attacks work exactly as in vanilla.
+- **Clothing and armor:** shoes, helmets and other worn gear lose condition more slowly too. Attacks that get through to you tear clothing exactly as in vanilla.
+- **Fewer holes from blocked attacks:** when your clothing stops a zombie's attack, it tears less often, by the same multiplier and Maintenance bonus, and never with infinite durability.
 - Firearms and clothing are included by default and can each be turned off. Generators are never changed.
 
 Requires Build 42.22 or later. Works in single-player and multiplayer.
@@ -21,7 +22,8 @@ You'll find them under **Durable Tools** in the sandbox settings. You pick them 
 | Durability Multiplier | 2.0 | How many times longer tools and worn gear last for everyone, from 0.1 to 10. 1.0 is vanilla; below 1.0 they wear out faster. |
 | Maintenance Bonus Per Level (%) | 5 | Extra life for tools and worn gear per Maintenance level. 0 turns it off. |
 | Include Firearms | on | Whether guns get the longer durability too. |
-| Include Clothing & Armor | on | Whether shoes, helmets, armor and other worn gear get it too. Holes from attacks are never affected. |
+| Include Clothing & Armor | on | Whether shoes, helmets, armor and other worn gear get it too. Holes from attacks are left to the next option. |
+| Fewer Holes From Blocked Attacks | on | When clothing blocks a zombie's attack but would still tear, the tear becomes less likely (never happens with infinite durability). Attacks that get through always tear. Needs Include Clothing & Armor. |
 
 ## How it works
 
@@ -31,12 +33,16 @@ Every time you use a tool, the game rolls a 1-in-N chance to take a point of con
 - **Infinite durability** sets that stat to one in a million, and the watcher described next gives back any point that still slips through.
 - **The Maintenance bonus** can't live on item definitions, because those are shared by all players. Instead, the mod watches the tools you're using: whatever is in your hands, plus the tools a craft or build keeps. Each time one loses a point, it rolls a chance to give the point back. A refund chance *p* makes a tool last 1 / (1 − *p*) times as long. The chance is tuned so the bonus comes out exact, even though the point that breaks a tool can't be refunded.
 - **Clothing and armor** keep their definitions as they are, because a shoe's `ConditionLowerChanceOneIn` also sets how often stomping hurts your foot. The watcher looks at everything you wear instead, and the multiplier and Maintenance bonus both come from refunds (below 1.0, each lost point costs extra). When a garment gets a new hole, the condition it lost is left alone, so damage from attacks stays vanilla. What gets the bonus is the rest of clothing wear: shoes wearing down from stomping, and armor that can't tear (helmets, for example) losing condition when hit.
+- **Fewer holes from blocked attacks:** when clothing blocks a zombie's attack, the game may still tear the outermost layer: a hole, some condition, and a ripping sound. That happens in the animation pass of a frame, after every character has updated, and the sound only starts at the player's next update. The mod checks in between (Lua's `OnTick`). If a zombie made the attack, that body part has no wound (in single-player a hit that gets through always wounds it in the same frame), and exactly one spot on one garment tore, it rolls to undo the tear: it removes the hole, gives back the condition and cancels the queued sound, so neither is ever seen or heard. The undo chance is 1 − 1 / (multiplier × Maintenance bonus), so blocked attacks tear half as often at the default 2×, and never with infinite durability.
+- **Blocked-attack holes in multiplayer:** the server normally lets the computer of the player a zombie is attacking run that zombie, so the attack, the tear and the rip sound all happen on that player's own computer. A blocked tear stays there, and costs no condition, until the game next sends that player's clothing to the server. So the same check runs on each player's computer for their own character. One thing differs: a hit that gets through is only wounded later, when the server confirms it, so the zombie's own record of whether its attack did damage decides instead. After an undo the player's clothing is sent to the server again, in case it went out in between. The server itself changes nothing here.
 - **In multiplayer**, wear is applied on the server, so the bonus runs there too. The server sends restored condition to the player, and clients never roll a second time.
 
 ### Known quirks
 
 - **Trees:** chopping rolls for wear twice per hit, so the multiplier counts twice there: axes on trees last about 4× as long at the default multiplier, not 2×.
 - **Sound:** when a point is refunded, the "tool damaged" sound has already played.
+- **Blocked-attack holes in multiplayer, edge cases:** for a moment, another player's computer can run the zombie attacking you: while the server hands it over (at most every 2 seconds), while it's grabbing someone else, or while you ride as a passenger. A tear from a blocked attack then only shows on their screen until your computer next sends your clothing, and is left as in vanilla. A hit that gets through is rolled again on the server, and if the server rules it blocked, its tear is left as in vanilla too.
+- **Patched spots:** a blocked attack that tears a patched spot keeps its hole, because Lua can't read a patch's tailoring level to put it back exactly.
 - **Last point:** a point that breaks a tool or garment can't be given back. With infinite durability that only matters for an item already down to its last point: a tool hit by something that skips the wear roll, such as a failed attempt to force a door open, or worn gear that only had 1 condition to begin with, such as a dust mask.
 
 ## Install for local testing
