@@ -12,7 +12,7 @@ local WearRefund = require "DurableTools/WearRefund"
 local lastSettings = nil
 local function applyScaling()
     local settings = tostring(Config.infiniteDurability()) .. "/" .. tostring(Config.durabilityMultiplier())
-        .. "/" .. tostring(Config.includeFirearms())
+        .. "/" .. tostring(Config.includeFirearms()) .. "/" .. tostring(Config.includeClothing())
     if settings == lastSettings then return end
     lastSettings = settings
     ScriptScaling.apply()

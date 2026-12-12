@@ -40,6 +40,8 @@ local function vanillaItems()
         tongs = Mock.ScriptItem("Base.KitchenTongs", { clc = 1, itemType = "normal" }),
         pistol = Mock.ScriptItem("Base.Pistol", { clc = 200, ranged = true }),
         shirt = Mock.ScriptItem("Base.Tshirt", { clc = 20, itemType = "clothing" }),
+        shoes = Mock.ScriptItem("Base.Shoes_Black", { clc = 12, itemType = "clothing" }),
+        helmet = Mock.ScriptItem("Base.Hat_Army", { clc = 10, itemType = "clothing" }),
         generator = Mock.ScriptItem("Base.Generator", { clc = 30, itemType = "normal", tags = { generator = true } }),
         apple = Mock.ScriptItem("Base.Apple", { clc = 0, itemType = "normal" }),
     }
@@ -83,11 +85,13 @@ test("default multiplier doubles the wear chance of tools, weapons and firearms"
     eq(s.pistol.clc, 400, "pistol")
 end)
 
-test("clothing, generators and items that never wear are untouched", function()
+test("clothing, generators and items that never wear keep their wear chance", function()
     local mod = loadMod()
     local s = vanillaItems()
+    SandboxVars.DurableTools = { InfiniteDurability = true }
     Mock.fire("OnInitGlobalModData")
-    eq(s.shirt.clc, 20, "shirt")
+    eq(s.shoes.clc, 12, "shoes (also sets the stomp foot-injury chance)")
+    eq(s.helmet.clc, 10, "helmet")
     eq(s.generator.clc, 30, "generator")
     eq(s.apple.clc, 0, "apple")
 end)
@@ -171,7 +175,6 @@ test("infinite durability makes wear a one-in-a-million roll", function()
     eq(s.hammer.clc, 1000000, "hammer")
     eq(s.saw.clc, 1000000, "saw")
     eq(s.pistol.clc, 1000000, "pistol")
-    eq(s.shirt.clc, 20, "shirt untouched")
     eq(s.generator.clc, 30, "generator untouched")
     eq(s.apple.clc, 0, "apple untouched")
 end)
@@ -352,6 +355,129 @@ test("repairs are not mistaken for wear", function()
     mod.WearRefund.onTick()
     eq(rolls, 0, "rolls after repair")
     eq(item.cond, 9, "condition")
+end)
+
+---------------------------------------------------------------------------
+-- Clothing and armor
+
+-- Stomp in the worn shoes until they fall apart; count points of wear.
+local function stompsUntilWornOut(mod, player, shoes)
+    player.worn = { shoes }
+    for _ = 1, mod.WearRefund.WORN_EVERY_TICKS do mod.WearRefund.onTick() end
+    local events = 0
+    while shoes.cond > 0 do
+        shoes.cond = shoes.cond - 1
+        events = events + 1
+        Mock.clock = Mock.clock + 16
+        for _ = 1, mod.WearRefund.WORN_EVERY_TICKS do mod.WearRefund.onTick() end
+    end
+    return events
+end
+
+local function meanShoeLife(mod, s, maintenance, seed)
+    local player = Mock.Player(maintenance)
+    Mock.players = { player }
+    math.randomseed(seed)
+    local trials, total = 10000, 0
+    for _ = 1, trials do
+        total = total + stompsUntilWornOut(mod, player, Mock.Item(s.shoes, { class = "Clothing", condMax = 24 }))
+    end
+    return total / trials
+end
+
+test("worn shoes last twice as long by default", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    Mock.fire("OnInitGlobalModData")
+    near(meanShoeLife(mod, s, 0, 5), 48.0, 0.4, "wear events for 24-condition shoes")
+end)
+
+test("worn shoes get the Maintenance bonus on top (Maintenance 10 -> 3x)", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    Mock.fire("OnInitGlobalModData")
+    near(meanShoeLife(mod, s, 10, 6), 72.0, 0.6, "wear events for 24-condition shoes")
+end)
+
+test("a multiplier below 1 makes worn gear wear faster", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    SandboxVars.DurableTools = { DurabilityMultiplier = 0.5, MaintenanceBonusPerLevel = 0 }
+    Mock.fire("OnInitGlobalModData")
+    eq(meanShoeLife(mod, s, 0, 7), 12, "0.5x: every point of wear costs two")
+
+    SandboxVars.DurableTools = { DurabilityMultiplier = 0.4, MaintenanceBonusPerLevel = 0 }
+    Mock.fire("OnTick") -- not enough ticks to notice; apply directly
+    mod.ScriptScaling.apply()
+    local player = Mock.Player(0)
+    Mock.players = { player }
+    math.randomseed(9)
+    local trials, lost = 20000, 0
+    for _ = 1, trials do
+        local shoes = Mock.Item(s.shoes, { class = "Clothing", condMax = 24 })
+        player.worn = { shoes }
+        for _ = 1, 10 do mod.WearRefund.onTick() end
+        shoes.cond = 23
+        for _ = 1, 10 do mod.WearRefund.onTick() end
+        lost = lost + (24 - shoes.cond)
+    end
+    near(lost / trials, 2.5, 0.03, "0.4x: points lost per point of wear")
+end)
+
+test("a multiplier of 1 with no Maintenance bonus leaves worn gear vanilla", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    SandboxVars.DurableTools = { DurabilityMultiplier = 1.0, MaintenanceBonusPerLevel = 0 }
+    Mock.fire("OnInitGlobalModData")
+    mod.WearRefund.random = function() error("should not roll") end
+    eq(meanShoeLife(mod, s, 10, 8), 24, "wear events")
+end)
+
+test("holes torn by attacks are never given back", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    SandboxVars.DurableTools = { InfiniteDurability = true }
+    Mock.fire("OnInitGlobalModData")
+    local player = Mock.Player(10)
+    Mock.players = { player }
+    local shirt = Mock.Item(s.shirt, { class = "Clothing", condMax = 10 })
+    player.worn = { shirt }
+    for _ = 1, 10 do mod.WearRefund.onTick() end
+    shirt.holes, shirt.cond = 1, 7
+    for _ = 1, 10 do mod.WearRefund.onTick() end
+    eq(shirt.cond, 7, "condition after a hole")
+    eq(shirt.holes, 1, "hole stays")
+end)
+
+test("infinite durability gives back worn-gear wear that isn't a hole", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    SandboxVars.DurableTools = { InfiniteDurability = true }
+    Mock.fire("OnInitGlobalModData")
+    local player = Mock.Player(0)
+    Mock.players = { player }
+    local helmet = Mock.Item(s.helmet, { class = "Clothing", condMax = 10 })
+    player.worn = { helmet }
+    for _ = 1, 10 do mod.WearRefund.onTick() end
+    helmet.cond = 9
+    for _ = 1, 10 do mod.WearRefund.onTick() end
+    eq(helmet.cond, 10, "helmet condition")
+end)
+
+test("excluded clothing is left completely alone", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    SandboxVars.DurableTools = { IncludeClothing = false }
+    Mock.fire("OnInitGlobalModData")
+    local player = Mock.Player(10)
+    Mock.players = { player }
+    mod.WearRefund.random = function() return 0.0 end
+    local shoes = Mock.Item(s.shoes, { class = "Clothing", condMax = 24 })
+    player.worn = { shoes }
+    for _ = 1, 10 do mod.WearRefund.onTick() end
+    shoes.cond = 23
+    for _ = 1, 10 do mod.WearRefund.onTick() end
+    eq(shoes.cond, 23, "no refund")
 end)
 
 ---------------------------------------------------------------------------

@@ -35,3 +35,11 @@ option DurableTools.IncludeFirearms
     page = DurableTools,
     translation = DurableTools_IncludeFirearms,
 }
+
+option DurableTools.IncludeClothing
+{
+    type = boolean,
+    default = true,
+    page = DurableTools,
+    translation = DurableTools_IncludeClothing,
+}

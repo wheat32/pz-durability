@@ -1,11 +1,13 @@
 {
     "Sandbox_DurableTools": "Durable Tools",
     "Sandbox_DurableTools_InfiniteDurability": "Infinite Durability",
-    "Sandbox_DurableTools_InfiniteDurability_tooltip": "When enabled, tools and weapons never wear out: no lost condition, no dulling and no damaged heads. Overrides the multiplier and Maintenance bonus below. Tools that are already damaged stay as they are.",
+    "Sandbox_DurableTools_InfiniteDurability_tooltip": "When enabled, tools, weapons and worn gear never wear out: no lost condition, no dulling and no damaged heads. Overrides the multiplier and Maintenance bonus below. Items that are already damaged stay as they are, and clothing still gets holes from attacks.",
     "Sandbox_DurableTools_DurabilityMultiplier": "Durability Multiplier",
-    "Sandbox_DurableTools_DurabilityMultiplier_tooltip": "How many times longer tools and weapons last for everyone, from 0.1 to 10. 1.0 is vanilla, 1.5 means 50%% longer, 2.0 means twice as long. Below 1.0, tools wear out faster.",
+    "Sandbox_DurableTools_DurabilityMultiplier_tooltip": "How many times longer tools, weapons and worn gear last for everyone, from 0.1 to 10. 1.0 is vanilla, 1.5 means 50%% longer, 2.0 means twice as long. Below 1.0, they wear out faster.",
     "Sandbox_DurableTools_MaintenanceBonusPerLevel": "Maintenance Bonus Per Level (%%)",
-    "Sandbox_DurableTools_MaintenanceBonusPerLevel_tooltip": "Extra tool life for each Maintenance level, on top of the multiplier above and the game's own Maintenance bonus. At 5, Maintenance 10 makes tools last 50%% longer again. 0 turns this off.",
+    "Sandbox_DurableTools_MaintenanceBonusPerLevel_tooltip": "Extra life for tools and worn gear for each Maintenance level, on top of the multiplier above and the game's own Maintenance bonus. At 5, Maintenance 10 makes them last 50%% longer again. 0 turns this off.",
     "Sandbox_DurableTools_IncludeFirearms": "Include Firearms",
-    "Sandbox_DurableTools_IncludeFirearms_tooltip": "When enabled, guns are covered too, by the longer or the infinite durability. Clothing and generators are never affected."
+    "Sandbox_DurableTools_IncludeFirearms_tooltip": "When enabled, guns are covered too, by the longer or the infinite durability. Generators are never affected.",
+    "Sandbox_DurableTools_IncludeClothing": "Include Clothing & Armor",
+    "Sandbox_DurableTools_IncludeClothing_tooltip": "When enabled, shoes, helmets, armor and other worn gear wear down more slowly too (or never, with infinite durability). Holes torn by zombies and other attacks are not affected, and neither is the chance of hurting your foot when stomping."
 }

@@ -9,6 +9,7 @@ Config.DEFAULTS = {
     DurabilityMultiplier = 2.0,
     MaintenanceBonusPerLevel = 5.0,
     IncludeFirearms = true,
+    IncludeClothing = true,
 }
 
 local function clamp(value, low, high)
@@ -46,7 +47,14 @@ function Config.includeFirearms()
     return Config.get("IncludeFirearms") ~= false
 end
 
--- Clothing wear (holes, gloves) and generators use the same wear stat but are not tools.
+-- Shoes, helmets, armor and other worn gear. Holes torn by attacks are left alone.
+function Config.includeClothing()
+    return Config.get("IncludeClothing") ~= false
+end
+
+-- Which item definitions get their wear chance scaled. Clothing never does: a shoe's
+-- wear chance also sets how often stomping hurts the foot, so clothing gets its
+-- longer life from WearRefund instead. Generators are appliances, not tools.
 function Config.isScriptEligible(scriptItem)
     if not scriptItem then return false end
     if ItemType and ItemType.CLOTHING and scriptItem:isItemType(ItemType.CLOTHING) then return false end
@@ -55,7 +63,8 @@ function Config.isScriptEligible(scriptItem)
     return true
 end
 
--- Checked every tick for held items, so the answer is cached per item type.
+-- Whether an item's wear is watched (and refunded). Checked every tick for held
+-- items, so the answer is cached per item type.
 local eligibleByType = {}
 
 function Config.resetCache()
@@ -67,9 +76,11 @@ function Config.isItemEligible(item)
     local fullType = item:getFullType()
     local cached = eligibleByType[fullType]
     if cached == nil then
-        cached = not instanceof(item, "Clothing")
-            and item:getConditionMax() > 0
-            and Config.isScriptEligible(item:getScriptItem())
+        if instanceof(item, "Clothing") then
+            cached = Config.includeClothing() and item:getConditionMax() > 0
+        else
+            cached = item:getConditionMax() > 0 and Config.isScriptEligible(item:getScriptItem())
+        end
         eligibleByType[fullType] = cached
     end
     return cached

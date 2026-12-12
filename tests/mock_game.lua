@@ -50,7 +50,8 @@ function Mock.Item(scriptItem, opts)
         head = opts.head,
         headMax = opts.headMax,
         sharp = opts.sharp,
-        clc = scriptItem:getConditionLowerChance(), -- weapons copy it at creation
+        clc = scriptItem:getConditionLowerChance(), -- weapons and clothing copy it at creation
+        holes = opts.holes or 0,
         syncs = 0,
     }
     function it:getID() return self.id end
@@ -70,16 +71,17 @@ function Mock.Item(scriptItem, opts)
     function it:getSharpness() return self.sharp end
     function it:setSharpness(v) self.sharp = v end
     function it:getConditionLowerChance()
-        if self.class == "HandWeapon" then return self.clc end
+        if self.class == "HandWeapon" or self.class == "Clothing" then return self.clc end
         return self.script:getConditionLowerChance()
     end
+    function it:getHolesNumber() return self.holes end
     function it:setConditionLowerChance(v) self.clc = v end
     function it:syncItemFields() self.syncs = self.syncs + 1 end
     return it
 end
 
 function Mock.Player(maintenance)
-    local p = { maintenance = maintenance or 0, primary = nil, secondary = nil }
+    local p = { maintenance = maintenance or 0, primary = nil, secondary = nil, worn = {} }
     function p:getPerkLevel(perk)
         assert(perk == Perks.Maintenance)
         return self.maintenance
@@ -87,6 +89,11 @@ function Mock.Player(maintenance)
     function p:getPrimaryHandItem() return self.primary end
     function p:getSecondaryHandItem() return self.secondary end
     function p:isDead() return false end
+    function p:getWornItems()
+        local list = Mock.ArrayList(self.worn)
+        function list:getItemByIndex(i) return self:get(i) end
+        return list
+    end
     return p
 end
 

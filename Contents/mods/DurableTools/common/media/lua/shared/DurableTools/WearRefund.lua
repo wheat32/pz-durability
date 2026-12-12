@@ -1,21 +1,26 @@
 -- Maintenance bonus: each Maintenance level makes tools last longer, multiplicatively.
+-- Also the whole of the clothing bonus (multiplier and Maintenance together), since
+-- clothing definitions are never scaled.
 --
 -- Item definitions are shared by every player, so a per-player bonus cannot be
--- written into them. Instead this watches the tools a player is using and, when one
--- loses condition, rolls a chance to give the point back. A refund chance p makes a
--- tool last 1 / (1 - p) times as long.
+-- written into them. Instead this watches the tools a player is using and the gear
+-- they wear and, when one loses condition, rolls a chance to give the point back. A
+-- refund chance p makes an item last 1 / (1 - p) times as long. Holes torn in
+-- clothing by attacks are never given back.
 --
--- Runs where the game applies wear: in single-player, or on the server in
--- multiplayer (combat and crafting wear are server-side there). Clients do nothing,
--- so a point of wear is never rolled twice.
+-- Runs where the game keeps the real item: in single-player, or on the server in
+-- multiplayer (combat and crafting wear are server-side there, and the game sends
+-- clothing wear from clients to it). Clients do nothing, so a point of wear is
+-- never rolled twice.
 
 local Config = require "DurableTools/Config"
 local ScriptScaling = require "DurableTools/ScriptScaling"
 
 local WearRefund = {
-    state = {},          -- item id -> { cond, head, sharp, seen, version }
+    state = {},          -- item id -> { cond, head, sharp, holes, seen, version }
     ticks = 0,
     PRUNE_EVERY_TICKS = 600,
+    WORN_EVERY_TICKS = 10,
     FORGET_AFTER_MS = 120000,
 }
 
@@ -35,6 +40,16 @@ function WearRefund.lifeBonus(player)
     return 1.0 + perLevel * level
 end
 
+-- How many times as long this item should last for this player. Clothing's own wear
+-- chance is never scaled, so the durability multiplier is applied here instead.
+function WearRefund.lifeFactor(player, item)
+    local factor = WearRefund.lifeBonus(player)
+    if instanceof(item, "Clothing") then
+        factor = factor * Config.durabilityMultiplier()
+    end
+    return factor
+end
+
 -- Chance to undo one point of wear so the tool lasts `bonus` times as long.
 -- The point that breaks the tool can't be refunded (the game may already have
 -- swapped the item for its broken parts), so for stats that break at zero the other
@@ -52,6 +67,7 @@ local function readState(item)
     local s = { cond = item:getCondition() }
     if item:hasHeadCondition() then s.head = item:getHeadCondition() end
     if item:hasSharpness() then s.sharp = item:getSharpness() end
+    if instanceof(item, "Clothing") then s.holes = item:getHolesNumber() end
     return s
 end
 
@@ -66,24 +82,52 @@ local function rollPoints(lost, chance)
     return refunded
 end
 
+-- Clothing below a 1.0 multiplier wears faster: each lost point costs extra points,
+-- 1 / factor in all on average.
+local function extraPoints(lost, factor)
+    local perPoint = 1.0 / factor - 1.0
+    local whole = math.floor(perPoint)
+    local extra = 0
+    for _ = 1, lost do
+        extra = extra + whole
+        if WearRefund.random() < perPoint - whole then
+            extra = extra + 1
+        end
+    end
+    return extra
+end
+
 -- Compare an item's current wear with what was recorded and refund some of the loss
--- (all of it with infinite durability). Returns true if anything was given back.
+-- (all of it with infinite durability). Returns true if the item was changed.
 local function settle(player, item, before, after)
+    -- A new hole means an attack tore the garment. That damage stays as in vanilla.
+    if before.holes and after.holes and after.holes > before.holes then return false end
+
     local infinite = Config.infiniteDurability()
-    local bonus = WearRefund.lifeBonus(player)
-    if not infinite and bonus <= 1.0 then return false end
+    local factor = WearRefund.lifeFactor(player, item)
+    if not infinite and math.abs(factor - 1.0) < 1e-9 then return false end
     local function chanceFor(maxValue)
         if infinite then return 1.0 end
-        return WearRefund.refundChance(bonus, maxValue)
+        return WearRefund.refundChance(factor, maxValue)
     end
     local refunded = false
 
     if after.cond < before.cond and after.cond > 0 then
-        local points = rollPoints(before.cond - after.cond, chanceFor(item:getConditionMax()))
-        if points > 0 then
-            after.cond = after.cond + points
-            item:setCondition(after.cond, false)
-            refunded = true
+        local lost = before.cond - after.cond
+        if not infinite and factor < 1.0 then
+            local extra = extraPoints(lost, factor)
+            if extra > 0 then
+                after.cond = math.max(0, after.cond - extra)
+                item:setCondition(after.cond, false)
+                refunded = true
+            end
+        else
+            local points = rollPoints(lost, chanceFor(item:getConditionMax()))
+            if points > 0 then
+                after.cond = after.cond + points
+                item:setCondition(after.cond, false)
+                refunded = true
+            end
         end
     end
 
@@ -217,6 +261,20 @@ local function watchHands(player)
     if secondary and secondary ~= primary then WearRefund.observe(player, secondary) end
 end
 
+-- Worn gear wears more rarely (stomping in shoes, hits on armor that can't tear),
+-- so it is checked every few ticks rather than every tick.
+local function watchWorn(player)
+    if player:isDead() or not Config.includeClothing() then return end
+    local worn = player:getWornItems()
+    if not worn then return end
+    for i = 0, worn:size() - 1 do
+        local item = worn:getItemByIndex(i)
+        if item and instanceof(item, "Clothing") then
+            WearRefund.observe(player, item)
+        end
+    end
+end
+
 function WearRefund.prune()
     local cutoff = WearRefund.now() - WearRefund.FORGET_AFTER_MS
     for id, entry in pairs(WearRefund.state) do
@@ -231,6 +289,9 @@ end
 function WearRefund.onTick()
     if not WearRefund.isActive() then return end
     forEachPlayer(watchHands)
+    if WearRefund.ticks % WearRefund.WORN_EVERY_TICKS == 0 then
+        forEachPlayer(watchWorn)
+    end
     WearRefund.ticks = WearRefund.ticks + 1
     if WearRefund.ticks % WearRefund.PRUNE_EVERY_TICKS == 0 then
         WearRefund.prune()

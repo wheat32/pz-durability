@@ -59,6 +59,8 @@ local function run()
     check("Pistol 200 -> 400", wearChance("Base.Pistol") == 400, wearChance("Base.Pistol"))
     check("Generator untouched (30)", wearChance("Base.Generator") == 30, wearChance("Base.Generator"))
     check("Dust mask untouched (1)", wearChance("Base.Hat_DustMask") == 1, wearChance("Base.Hat_DustMask"))
+    check("Shoes untouched (12, also the stomp foot-injury odds)", wearChance("Base.Shoes_Black") == 12,
+        wearChance("Base.Shoes_Black"))
 
     -- Weapon instances
     local hammer = instanceItem("Base.Hammer")
@@ -70,7 +72,8 @@ local function run()
     -- Eligibility with real item classes
     check("Saw eligible", Config.isItemEligible(instanceItem("Base.Saw")) == true)
     check("Hammer eligible", Config.isItemEligible(instanceItem("Base.Hammer")) == true)
-    check("Dust mask not eligible", Config.isItemEligible(instanceItem("Base.Hat_DustMask")) == false)
+    check("Shoes eligible (worn gear)", Config.isItemEligible(instanceItem("Base.Shoes_Black")) == true)
+    check("Army helmet eligible (worn gear)", Config.isItemEligible(instanceItem("Base.Hat_Army")) == true)
     check("Generator not eligible", Config.isItemEligible(instanceItem("Base.Generator")) == false)
 
     -- Maintenance 10 at 5%/level -> 1.5x life, using real items and real RNG
@@ -98,11 +101,33 @@ local function run()
     end
     check("Knife sharpness refunded ~1/3 of the time", math.abs(refunds / trials - 1 / 3) < 0.03, refunds / trials)
 
+    -- Worn gear: the x2 multiplier and Maintenance 10 (+50%) both come from refunds -> 3x
+    local shoeLife = meanLife("Base.Shoes_Black", 2000, false)
+    check("Shoes life ~72 wear points (x2, Maintenance 10)", math.abs(shoeLife - 72.0) < 1.5, shoeLife)
+
+    local realRandom = WearRefund.random
+    local shirt = instanceItem("Base.Tshirt_DefaultTEXTURE")
+    local visual = shirt:getVisual()
+    check("T-shirt has a visual to put holes in", visual ~= nil)
+    if visual then
+        WearRefund.random = function() return 0.0 end
+        WearRefund.observe(fakePlayer, shirt)
+        local full = shirt:getCondition()
+        visual:setHole(BloodBodyPartType.Torso_Upper)
+        shirt:setCondition(full - 3, false)
+        WearRefund.observe(fakePlayer, shirt)
+        check("hole: T-shirt has 1 hole", shirt:getHolesNumber() == 1, shirt:getHolesNumber())
+        check("hole: condition lost to the hole kept", shirt:getCondition() == full - 3, shirt:getCondition())
+        shirt:setCondition(full - 4, false)
+        WearRefund.observe(fakePlayer, shirt)
+        check("wear without a new hole is given back", shirt:getCondition() == full - 3, shirt:getCondition())
+        WearRefund.random = realRandom
+    end
+
     -- around() with a real ArrayList, as the crafting and building hooks use it
     local saw = instanceItem("Base.Saw")
     local list = ArrayList.new()
     list:add(saw)
-    local realRandom = WearRefund.random
     WearRefund.random = function() return 0.0 end
     local result = WearRefund.around(fakePlayer, function() return { list } end, function()
         saw:setCondition(saw:getCondition() - 1, false)
@@ -138,6 +163,7 @@ local stages = {
         verify = function()
             check("mid-game change picked up: Hammer 30 -> 90", wearChance("Base.Hammer") == 90, wearChance("Base.Hammer"))
             check("mid-game change picked up: Saw 10 -> 30", wearChance("Base.Saw") == 30, wearChance("Base.Saw"))
+            check("mid-game change leaves Shoes at 12", wearChance("Base.Shoes_Black") == 12, wearChance("Base.Shoes_Black"))
         end,
     },
     {
@@ -164,6 +190,13 @@ local stages = {
             check("infinite: Axe condition fully given back", axe:getCondition() == cond, axe:getCondition())
             check("infinite: Axe head fully given back", axe:getHeadCondition() == head, axe:getHeadCondition())
             check("infinite: Axe sharpness given back", axe:getSharpness() > 0.99, axe:getSharpness())
+            local shoes = instanceItem("Base.Shoes_Black")
+            WearRefund.observe(noSkill, shoes)
+            local full = shoes:getCondition()
+            shoes:setCondition(full - 3, false)
+            WearRefund.observe(noSkill, shoes)
+            check("infinite: shoe wear fully given back", shoes:getCondition() == full, shoes:getCondition())
+            check("infinite: Shoes wear chance still 12", wearChance("Base.Shoes_Black") == 12, wearChance("Base.Shoes_Black"))
         end,
     },
 }
