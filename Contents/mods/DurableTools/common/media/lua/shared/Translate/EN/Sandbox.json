@@ -1,9 +1,9 @@
 {
     "Sandbox_DurableTools": "Durable Tools",
     "Sandbox_DurableTools_DurabilityMultiplier": "Durability Multiplier",
-    "Sandbox_DurableTools_DurabilityMultiplier_tooltip": "How many times longer tools and weapons last for everyone, from 0.1 to 10. 1.0 is vanilla, 1.5 means 50% longer, 2.0 means twice as long. Below 1.0, tools wear out faster.",
-    "Sandbox_DurableTools_MaintenanceBonusPerLevel": "Maintenance Bonus Per Level (%)",
-    "Sandbox_DurableTools_MaintenanceBonusPerLevel_tooltip": "Extra tool life for each Maintenance level, on top of the multiplier above and the game's own Maintenance bonus. At 5, Maintenance 10 makes tools last 50% longer again. 0 turns this off.",
+    "Sandbox_DurableTools_DurabilityMultiplier_tooltip": "How many times longer tools and weapons last for everyone, from 0.1 to 10. 1.0 is vanilla, 1.5 means 50%% longer, 2.0 means twice as long. Below 1.0, tools wear out faster.",
+    "Sandbox_DurableTools_MaintenanceBonusPerLevel": "Maintenance Bonus Per Level (%%)",
+    "Sandbox_DurableTools_MaintenanceBonusPerLevel_tooltip": "Extra tool life for each Maintenance level, on top of the multiplier above and the game's own Maintenance bonus. At 5, Maintenance 10 makes tools last 50%% longer again. 0 turns this off.",
     "Sandbox_DurableTools_IncludeFirearms": "Include Firearms",
     "Sandbox_DurableTools_IncludeFirearms_tooltip": "When enabled, guns also get the longer durability. Clothing and generators are never affected."
 }
