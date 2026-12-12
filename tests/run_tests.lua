@@ -1,0 +1,413 @@
+-- Run from the repository root:  lua5.1 tests/run_tests.lua
+
+package.path = "tests/?.lua;" .. package.path
+local Mock = require "mock_game"
+
+local tests, failures = {}, 0
+local function test(name, fn) tests[#tests + 1] = { name = name, fn = fn } end
+
+local function eq(actual, expected, label)
+    if actual ~= expected then
+        error(string.format("%s: expected %s, got %s", label or "value", tostring(expected), tostring(actual)), 2)
+    end
+end
+
+local function near(actual, expected, tolerance, label)
+    if math.abs(actual - expected) > tolerance then
+        error(string.format("%s: expected %.3f +/- %.3f, got %.3f", label or "value", expected, tolerance, actual), 2)
+    end
+end
+
+-- Loads the whole mod the way the game does: modules, then wiring files.
+local function loadMod()
+    Mock.install()
+    local mod = {
+        Config = require "DurableTools/Config",
+        ScriptScaling = require "DurableTools/ScriptScaling",
+        WearRefund = require "DurableTools/WearRefund",
+    }
+    dofile("Contents/mods/DurableTools/common/media/lua/shared/DurableTools_Main.lua")
+    dofile("Contents/mods/DurableTools/common/media/lua/server/DurableTools_BuildHook.lua")
+    return mod
+end
+
+local function vanillaItems()
+    local items = {
+        hammer = Mock.ScriptItem("Base.Hammer", { clc = 30 }),
+        axe = Mock.ScriptItem("Base.Axe", { clc = 35 }),
+        saw = Mock.ScriptItem("Base.Saw", { clc = 10, itemType = "normal" }),
+        screwdriver = Mock.ScriptItem("Base.Screwdriver", { clc = 6 }),
+        tongs = Mock.ScriptItem("Base.KitchenTongs", { clc = 1, itemType = "normal" }),
+        pistol = Mock.ScriptItem("Base.Pistol", { clc = 200, ranged = true }),
+        shirt = Mock.ScriptItem("Base.Tshirt", { clc = 20, itemType = "clothing" }),
+        generator = Mock.ScriptItem("Base.Generator", { clc = 30, itemType = "normal", tags = { generator = true } }),
+        apple = Mock.ScriptItem("Base.Apple", { clc = 0, itemType = "normal" }),
+    }
+    for _, s in pairs(items) do table.insert(Mock.scriptItems, s) end
+    return items
+end
+
+-- Wear the held tool one point at a time until it breaks; return how many points of
+-- wear it took. Mirrors the game: wear happens, then the next tick the watcher runs.
+local function usesUntilBroken(mod, player, item, stat)
+    player.primary = item
+    mod.WearRefund.onTick()
+    local events = 0
+    while true do
+        if stat == "head" then
+            if item.head <= 0 then break end
+            item.head = item.head - 1
+        else
+            if item.cond <= 0 then break end
+            item.cond = item.cond - 1
+        end
+        events = events + 1
+        Mock.clock = Mock.clock + 16
+        mod.WearRefund.onTick()
+    end
+    return events
+end
+
+---------------------------------------------------------------------------
+-- Global multiplier
+
+test("default multiplier doubles the wear chance of tools, weapons and firearms", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    Mock.fire("OnInitGlobalModData")
+    eq(s.hammer.clc, 60, "hammer")
+    eq(s.axe.clc, 70, "axe")
+    eq(s.saw.clc, 20, "saw")
+    eq(s.screwdriver.clc, 12, "screwdriver")
+    eq(s.tongs.clc, 2, "tongs")
+    eq(s.pistol.clc, 400, "pistol")
+end)
+
+test("clothing, generators and items that never wear are untouched", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    Mock.fire("OnInitGlobalModData")
+    eq(s.shirt.clc, 20, "shirt")
+    eq(s.generator.clc, 30, "generator")
+    eq(s.apple.clc, 0, "apple")
+end)
+
+test("firearms can be excluded", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    SandboxVars.DurableTools = { IncludeFirearms = false }
+    Mock.fire("OnInitGlobalModData")
+    eq(s.pistol.clc, 200, "pistol")
+    eq(s.hammer.clc, 60, "hammer")
+end)
+
+test("applying again never stacks, and a new multiplier starts from vanilla", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    Mock.fire("OnInitGlobalModData")
+    Mock.fire("OnGameStart")
+    Mock.fire("OnServerStarted")
+    mod.ScriptScaling.apply()
+    eq(s.hammer.clc, 60, "hammer after repeated applies")
+    SandboxVars.DurableTools = { DurabilityMultiplier = 1.5 }
+    mod.ScriptScaling.apply()
+    eq(s.hammer.clc, 45, "hammer at x1.5")
+    SandboxVars.DurableTools = { DurabilityMultiplier = 0.5 }
+    mod.ScriptScaling.apply()
+    eq(s.hammer.clc, 15, "hammer at x0.5")
+    SandboxVars.DurableTools = { DurabilityMultiplier = 1.0 }
+    mod.ScriptScaling.apply()
+    eq(s.hammer.clc, 30, "hammer back at vanilla")
+end)
+
+test("a multiplier changed mid-game is picked up within a few seconds", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    Mock.fire("OnInitGlobalModData")
+    local player = Mock.Player(0)
+    Mock.players = { player }
+    local hammer = Mock.Item(s.hammer)
+    player.primary = hammer
+    Mock.fire("OnTick")
+    eq(hammer.clc, 60, "held hammer at x2")
+    SandboxVars.DurableTools = { DurabilityMultiplier = 3.0 }
+    for _ = 1, 300 do Mock.fire("OnTick") end
+    eq(s.hammer.clc, 90, "hammer definition at x3")
+    eq(hammer.clc, 90, "held hammer at x3")
+end)
+
+test("multiplier is clamped to the sandbox range", function()
+    local mod = loadMod()
+    SandboxVars.DurableTools = { DurabilityMultiplier = 500 }
+    eq(mod.Config.durabilityMultiplier(), 10.0, "upper clamp")
+    SandboxVars.DurableTools = { DurabilityMultiplier = -3 }
+    eq(mod.Config.durabilityMultiplier(), 0.1, "lower clamp")
+end)
+
+test("weapons loaded before scaling pick up the new wear chance when used", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    local oldHammer = Mock.Item(s.hammer)          -- created with vanilla 30
+    local custom = Mock.Item(s.axe); custom.clc = 99 -- another mod's per-item value
+    Mock.fire("OnInitGlobalModData")
+    local player = Mock.Player(0)
+    Mock.players = { player }
+    player.primary, player.secondary = oldHammer, custom
+    mod.WearRefund.onTick()
+    eq(oldHammer.clc, 60, "old hammer synced")
+    eq(custom.clc, 99, "custom value left alone")
+    local newHammer = Mock.Item(s.hammer)           -- created after scaling
+    eq(newHammer.clc, 60, "new hammer")
+end)
+
+---------------------------------------------------------------------------
+-- Maintenance bonus
+
+test("refund chance formula hits the target life exactly", function()
+    local mod = loadMod()
+    local f = mod.WearRefund.refundChance
+    eq(f(1.0, 10), 0.0, "no bonus")
+    near(f(1.5, nil), 1 / 3, 1e-9, "no-break stat at 1.5x")
+    near(f(1.5, 10), 1 - 9 / 14, 1e-9, "10-point tool at 1.5x")
+    eq(f(2.0, 1), 0.0, "1-point tool cannot be refunded")
+end)
+
+test("Maintenance 0 means vanilla wear: no refunds", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    Mock.fire("OnInitGlobalModData")
+    local player = Mock.Player(0)
+    Mock.players = { player }
+    for _ = 1, 50 do
+        eq(usesUntilBroken(mod, player, Mock.Item(s.hammer)), 10, "wear events")
+    end
+end)
+
+test("Maintenance 10 at 5%/level makes tools last 1.5x as long", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    Mock.fire("OnInitGlobalModData")
+    local player = Mock.Player(10)
+    Mock.players = { player }
+    math.randomseed(42)
+    local trials, total = 20000, 0
+    for _ = 1, trials do
+        total = total + usesUntilBroken(mod, player, Mock.Item(s.hammer, { condMax = 10 }))
+    end
+    near(total / trials, 15.0, 0.15, "mean wear events for a 10-condition hammer")
+end)
+
+test("bonus scales with level and setting (Maintenance 4 at 10% -> 1.4x)", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    SandboxVars.DurableTools = { MaintenanceBonusPerLevel = 10 }
+    Mock.fire("OnInitGlobalModData")
+    local player = Mock.Player(4)
+    Mock.players = { player }
+    math.randomseed(7)
+    local trials, total = 20000, 0
+    for _ = 1, trials do
+        total = total + usesUntilBroken(mod, player, Mock.Item(s.axe, { condMax = 13 }))
+    end
+    near(total / trials, 13 * 1.4, 0.2, "mean wear events for a 13-condition axe")
+end)
+
+test("head condition gets the same bonus", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    Mock.fire("OnInitGlobalModData")
+    local player = Mock.Player(10)
+    Mock.players = { player }
+    math.randomseed(3)
+    local trials, total = 20000, 0
+    for _ = 1, trials do
+        local item = Mock.Item(s.axe, { condMax = 13, head = 10, headMax = 10 })
+        total = total + usesUntilBroken(mod, player, item, "head")
+    end
+    near(total / trials, 15.0, 0.15, "mean head wear events")
+end)
+
+test("sharpness loss is refunded about a third of the time at 1.5x", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    Mock.fire("OnInitGlobalModData")
+    local player = Mock.Player(10)
+    Mock.players = { player }
+    local knife = Mock.Item(s.screwdriver, { sharp = 1.0 })
+    player.primary = knife
+    mod.WearRefund.onTick()
+    math.randomseed(11)
+    local trials, refunds = 20000, 0
+    for _ = 1, trials do
+        knife.sharp = 1.0
+        mod.WearRefund.onTick()
+        knife.sharp = 0.9
+        mod.WearRefund.onTick()
+        if knife.sharp == 1.0 then refunds = refunds + 1 end
+    end
+    near(refunds / trials, 1 / 3, 0.015, "refund rate")
+end)
+
+test("the point that breaks a tool is never refunded", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    Mock.fire("OnInitGlobalModData")
+    local player = Mock.Player(10)
+    Mock.players = { player }
+    mod.WearRefund.random = function() return 0.0 end -- every roll would succeed
+    local item = Mock.Item(s.hammer, { cond = 1 })
+    player.primary = item
+    mod.WearRefund.onTick()
+    item.cond = 0
+    mod.WearRefund.onTick()
+    eq(item.cond, 0, "broken tool stays broken")
+end)
+
+test("repairs are not mistaken for wear", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    Mock.fire("OnInitGlobalModData")
+    local player = Mock.Player(10)
+    Mock.players = { player }
+    local rolls = 0
+    mod.WearRefund.random = function() rolls = rolls + 1; return 0.99 end
+    local item = Mock.Item(s.hammer, { cond = 4 })
+    player.primary = item
+    mod.WearRefund.onTick()
+    item.cond = 9
+    mod.WearRefund.onTick()
+    eq(rolls, 0, "rolls after repair")
+    eq(item.cond, 9, "condition")
+end)
+
+---------------------------------------------------------------------------
+-- Crafting, building and multiplayer
+
+test("crafting refunds wear on tools kept by the recipe, even if not held", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    Mock.fire("OnInitGlobalModData")
+    local player = Mock.Player(10)
+    Mock.players = { player }
+    mod.WearRefund.random = function() return 0.0 end
+    local saw = Mock.Item(s.saw, { class = "InventoryItem" })
+    local action = setmetatable({
+        character = player,
+        logic = { getRecipeData = function() return { getAllKeepInputItems = function() return Mock.ArrayList({ saw }) end } end },
+        wear = function() saw.cond = saw.cond - 1 end,
+    }, { __index = ISHandcraftAction })
+    eq(action:performRecipe(), "crafted", "craft result passes through")
+    eq(saw.cond, 10, "saw wear refunded")
+end)
+
+test("a held tool used in a craft is rolled once, not twice", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    Mock.fire("OnInitGlobalModData")
+    local player = Mock.Player(10)
+    Mock.players = { player }
+    local hammer = Mock.Item(s.hammer)
+    player.primary = hammer
+    mod.WearRefund.onTick()
+    local rolls = 0
+    mod.WearRefund.random = function() rolls = rolls + 1; return 0.99 end -- never refund
+    local action = setmetatable({
+        character = player,
+        items = Mock.ArrayList({ hammer }),
+        logic = { getRecipeData = function() return { getAllKeepInputItems = function() return Mock.ArrayList({ hammer }) end } end },
+        wear = function() hammer.cond = hammer.cond - 1 end,
+    }, { __index = ISHandcraftAction })
+    action:performRecipe()
+    mod.WearRefund.onTick()
+    mod.WearRefund.onTick()
+    eq(rolls, 1, "refund rolls for one point of wear")
+    eq(hammer.cond, 9, "condition")
+end)
+
+test("building refunds wear on the recipe's tools", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    Mock.fire("OnInitGlobalModData")
+    local player = Mock.Player(10)
+    mod.WearRefund.random = function() return 0.0 end
+    local saw = Mock.Item(s.saw, { class = "InventoryItem" })
+    local build = setmetatable({
+        character = player,
+        buildPanelLogic = { getRecipeData = function() return { getAllKeepInputItems = function() return Mock.ArrayList({ saw }) end } end },
+        wear = function() saw.cond = saw.cond - 1 end,
+    }, { __index = ISBuildIsoEntity })
+    eq(build:create(), "built", "build result passes through")
+    eq(saw.cond, 10, "saw wear refunded")
+end)
+
+test("a broken hook never blocks crafting", function()
+    local mod = loadMod()
+    local player = Mock.Player(10)
+    local action = setmetatable({
+        character = player,
+        logic = { getRecipeData = function() error("boom") end },
+    }, { __index = ISHandcraftAction })
+    eq(action:performRecipe(), "crafted", "craft still happens")
+end)
+
+test("multiplayer clients never refund (the server does)", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    Mock.fire("OnInitGlobalModData")
+    Mock.client = true
+    local player = Mock.Player(10)
+    Mock.players = { player }
+    mod.WearRefund.random = function() return 0.0 end
+    local hammer = Mock.Item(s.hammer)
+    player.primary = hammer
+    mod.WearRefund.onTick()
+    hammer.cond = 9
+    mod.WearRefund.onTick()
+    eq(hammer.cond, 9, "client leaves wear alone")
+end)
+
+test("the server refunds online players' tools and syncs the item", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    Mock.fire("OnServerStarted")
+    Mock.server = true
+    local player = Mock.Player(10)
+    Mock.players = { player }
+    mod.WearRefund.random = function() return 0.0 end
+    local hammer = Mock.Item(s.hammer)
+    player.primary = hammer
+    mod.WearRefund.onTick()
+    hammer.cond = 9
+    mod.WearRefund.onTick()
+    eq(hammer.cond, 10, "refunded")
+    eq(hammer.syncs, 1, "synced to the owner")
+end)
+
+test("items not seen for two minutes are forgotten", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    Mock.fire("OnInitGlobalModData")
+    local player = Mock.Player(10)
+    Mock.players = { player }
+    local hammer = Mock.Item(s.hammer)
+    player.primary = hammer
+    mod.WearRefund.onTick()
+    player.primary = nil
+    Mock.clock = Mock.clock + 121000
+    mod.WearRefund.prune()
+    eq(mod.WearRefund.state[hammer.id], nil, "stale entry")
+end)
+
+---------------------------------------------------------------------------
+
+for _, t in ipairs(tests) do
+    local ok, err = pcall(t.fn)
+    if ok then
+        print("ok   " .. t.name)
+    else
+        failures = failures + 1
+        print("FAIL " .. t.name .. "\n     " .. tostring(err))
+    end
+end
+print(string.format("\n%d tests, %d failed", #tests, failures))
+os.exit(failures == 0 and 0 or 1)

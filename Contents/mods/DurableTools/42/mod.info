@@ -1,0 +1,6 @@
+name=Durable Tools
+id=DurableTools
+author=Nick
+modversion=1.0.0
+versionMin=42.22.0
+description=Tools and melee weapons last longer, and they last longer still as your Maintenance skill grows. Fully configurable in sandbox options.

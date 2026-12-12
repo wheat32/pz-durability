@@ -1,0 +1,29 @@
+VERSION = 1,
+
+option DurableTools.DurabilityMultiplier
+{
+    type = double,
+    min = 0.1,
+    max = 10.0,
+    default = 2.0,
+    page = DurableTools,
+    translation = DurableTools_DurabilityMultiplier,
+}
+
+option DurableTools.MaintenanceBonusPerLevel
+{
+    type = double,
+    min = 0.0,
+    max = 50.0,
+    default = 5.0,
+    page = DurableTools,
+    translation = DurableTools_MaintenanceBonusPerLevel,
+}
+
+option DurableTools.IncludeFirearms
+{
+    type = boolean,
+    default = true,
+    page = DurableTools,
+    translation = DurableTools_IncludeFirearms,
+}

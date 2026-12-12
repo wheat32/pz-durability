@@ -1,0 +1,153 @@
+-- In-engine self-test. tests/server_smoke.sh copies this into a throwaway copy of the
+-- mod (never the shipped one) and boots a dedicated server, so the mod's Lua runs
+-- against the real game classes. Results are printed with the prefix below.
+
+local Config = require "DurableTools/Config"
+local WearRefund = require "DurableTools/WearRefund"
+
+local PREFIX = "[DurableTools-selftest] "
+local passed, failed = 0, 0
+
+local function check(label, ok, detail)
+    if ok then passed = passed + 1 else failed = failed + 1 end
+    print(PREFIX .. (ok and "PASS " or "FAIL ") .. label .. (detail and (" (" .. tostring(detail) .. ")") or ""))
+end
+
+local function wearChance(fullType)
+    local scriptItem = getScriptManager():getItem(fullType)
+    return scriptItem and scriptItem:getConditionLowerChance()
+end
+
+local fakePlayer = {
+    getPerkLevel = function(self, perk) return 10 end,
+    getPrimaryHandItem = function(self) return nil end,
+    getSecondaryHandItem = function(self) return nil end,
+}
+
+-- Wear a fresh item to breaking, one point at a time, with the watcher looking after
+-- each point. Returns the mean number of points of wear over `trials` items.
+local function meanLife(fullType, trials, useHead)
+    local total = 0
+    for _ = 1, trials do
+        local item = instanceItem(fullType)
+        WearRefund.observe(fakePlayer, item)
+        local events = 0
+        while true do
+            if useHead then
+                if item:getHeadCondition() <= 0 then break end
+                item:setHeadCondition(item:getHeadCondition() - 1)
+            else
+                if item:getCondition() <= 0 then break end
+                item:setCondition(item:getCondition() - 1, false)
+            end
+            events = events + 1
+            WearRefund.observe(fakePlayer, item)
+        end
+        total = total + events
+    end
+    return total / trials
+end
+
+local function run()
+    print(PREFIX .. "starting; isServer=" .. tostring(isServer()) .. " isClient=" .. tostring(isClient()))
+
+    -- Global multiplier on item definitions (defaults: x2, firearms included)
+    check("Hammer 30 -> 60", wearChance("Base.Hammer") == 60, wearChance("Base.Hammer"))
+    check("Axe 35 -> 70", wearChance("Base.Axe") == 70, wearChance("Base.Axe"))
+    check("Saw 10 -> 20", wearChance("Base.Saw") == 20, wearChance("Base.Saw"))
+    check("Screwdriver 6 -> 12", wearChance("Base.Screwdriver") == 12, wearChance("Base.Screwdriver"))
+    check("Pistol 200 -> 400", wearChance("Base.Pistol") == 400, wearChance("Base.Pistol"))
+    check("Generator untouched (30)", wearChance("Base.Generator") == 30, wearChance("Base.Generator"))
+    check("Dust mask untouched (1)", wearChance("Base.Hat_DustMask") == 1, wearChance("Base.Hat_DustMask"))
+
+    -- Weapon instances
+    local hammer = instanceItem("Base.Hammer")
+    check("new Hammer instance uses 60", hammer:getConditionLowerChance() == 60, hammer:getConditionLowerChance())
+    hammer:setConditionLowerChance(30)
+    WearRefund.observe(fakePlayer, hammer)
+    check("stale Hammer instance synced to 60", hammer:getConditionLowerChance() == 60, hammer:getConditionLowerChance())
+
+    -- Eligibility with real item classes
+    check("Saw eligible", Config.isItemEligible(instanceItem("Base.Saw")) == true)
+    check("Hammer eligible", Config.isItemEligible(instanceItem("Base.Hammer")) == true)
+    check("Dust mask not eligible", Config.isItemEligible(instanceItem("Base.Hat_DustMask")) == false)
+    check("Generator not eligible", Config.isItemEligible(instanceItem("Base.Generator")) == false)
+
+    -- Maintenance 10 at 5%/level -> 1.5x life, using real items and real RNG
+    local sawLife = meanLife("Base.Saw", 4000, false)
+    check("Saw life ~15 wear points at Maintenance 10", math.abs(sawLife - 15.0) < 0.4, sawLife)
+
+    local axe = instanceItem("Base.Axe")
+    check("Axe has head condition and sharpness", axe:hasHeadCondition() and axe:hasSharpness(),
+        "head=" .. tostring(axe:hasHeadCondition()) .. " sharp=" .. tostring(axe:hasSharpness()))
+    if axe:hasHeadCondition() then
+        local headMax = axe:getHeadConditionMax()
+        local headLife = meanLife("Base.Axe", 4000, true)
+        check("Axe head life ~1.5x of " .. headMax, math.abs(headLife - 1.5 * headMax) < 0.5, headLife)
+    end
+
+    local knife = instanceItem("Base.HuntingKnife")
+    WearRefund.observe(fakePlayer, knife)
+    local refunds, trials = 0, 4000
+    for _ = 1, trials do
+        knife:setSharpness(1.0)
+        WearRefund.observe(fakePlayer, knife)
+        knife:setSharpness(0.9)
+        WearRefund.observe(fakePlayer, knife)
+        if knife:getSharpness() > 0.95 then refunds = refunds + 1 end
+    end
+    check("Knife sharpness refunded ~1/3 of the time", math.abs(refunds / trials - 1 / 3) < 0.03, refunds / trials)
+
+    -- around() with a real ArrayList, as the crafting and building hooks use it
+    local saw = instanceItem("Base.Saw")
+    local list = ArrayList.new()
+    list:add(saw)
+    local realRandom = WearRefund.random
+    WearRefund.random = function() return 0.0 end
+    local result = WearRefund.around(fakePlayer, function() return { list } end, function()
+        saw:setCondition(saw:getCondition() - 1, false)
+        return "crafted"
+    end)
+    WearRefund.random = realRandom
+    check("around() passes the result through", result == "crafted", result)
+    check("around() refunded the saw", saw:getCondition() == saw:getConditionMax(), saw:getCondition())
+
+    check("crafting hook installed", type(ISHandcraftAction) == "table" and type(ISHandcraftAction.performRecipe) == "function")
+    check("building hook installed", type(ISBuildIsoEntity) == "table" and type(ISBuildIsoEntity.create) == "function")
+end
+
+local function finish()
+    print(PREFIX .. string.format("DONE %d passed, %d failed", passed, failed))
+end
+
+-- Change the multiplier the way the Admin Panel does, then let the server tick and
+-- check the mod re-applied it.
+local function startLiveChangeCheck()
+    local sandbox = getSandboxOptions()
+    sandbox:set("DurableTools.DurabilityMultiplier", 3.0)
+    sandbox:toLua()
+    check("SandboxVars sees the new multiplier", SandboxVars.DurableTools.DurabilityMultiplier == 3.0,
+        SandboxVars.DurableTools.DurabilityMultiplier)
+
+    local ticks = 0
+    local function waitForReapply()
+        ticks = ticks + 1
+        if ticks < 400 then return end
+        Events.OnTick.Remove(waitForReapply)
+        check("mid-game change picked up: Hammer 30 -> 90", wearChance("Base.Hammer") == 90, wearChance("Base.Hammer"))
+        check("mid-game change picked up: Saw 10 -> 30", wearChance("Base.Saw") == 30, wearChance("Base.Saw"))
+        finish()
+    end
+    Events.OnTick.Add(waitForReapply)
+end
+
+Events.OnServerStarted.Add(function()
+    local ok, err = pcall(run)
+    if ok then
+        ok, err = pcall(startLiveChangeCheck)
+    end
+    if not ok then
+        check("self-test crashed: " .. tostring(err), false)
+        finish()
+    end
+end)
