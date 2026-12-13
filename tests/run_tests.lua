@@ -140,6 +140,31 @@ test("a multiplier changed mid-game is picked up within a few seconds", function
     eq(hammer.clc, 90, "held hammer at x3")
 end)
 
+test("the console shows each lost point with its hits and wear chance", function()
+    local mod = loadMod()
+    local s = vanillaItems()
+    Mock.fire("OnInitGlobalModData")
+    local player = Mock.Player(0)
+    Mock.players = { player }
+    local hammer = Mock.Item(s.hammer)
+    player.primary = hammer
+    local messages = {}
+    local realPrint = print
+    print = function(msg) messages[#messages + 1] = tostring(msg) end
+    Mock.fire("OnTick")
+    local zombie = Mock.Zombie(true)
+    for _ = 1, 12 do Mock.fire("OnWeaponHitCharacter", player, zombie, hammer, 1.0) end
+    player.shoving = true
+    Mock.fire("OnWeaponHitCharacter", player, zombie, hammer, 0.0)
+    hammer.cond = 9
+    Mock.fire("OnTick")
+    print = realPrint
+    local log = table.concat(messages, "\n")
+    assert(log:find("holding Base.Hammer (condition 10 of 10): wear chance 60 (vanilla 30)", 1, true), log)
+    assert(log:find("Base.Hammer lost 1 condition (10 -> 9 of 10) after 12 hits; wear chance 60 (vanilla 30), Maintenance 0; gave back 0", 1, true), log)
+    eq(mod.WearRefund.hits[hammer.id], nil, "hit count starts over")
+end)
+
 test("multiplier is clamped to the sandbox range", function()
     local mod = loadMod()
     SandboxVars.DurableTools = { DurabilityMultiplier = 500 }

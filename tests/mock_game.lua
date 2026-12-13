@@ -117,7 +117,8 @@ function Mock.Zombie(attackDidDamage)
 end
 
 function Mock.Player(maintenance)
-    local p = { maintenance = maintenance or 0, primary = nil, secondary = nil, worn = {}, wounds = {} }
+    local p = { class = "IsoPlayer", maintenance = maintenance or 0, primary = nil, secondary = nil, worn = {}, wounds = {} }
+    function p:isDoShove() return self.shoving == true end
     p.emitter = Mock.Emitter()
     function p:getEmitter() return self.emitter end
     function p:getAttackedBy() return self.attackedBy end
@@ -220,8 +221,8 @@ function Mock.install()
     package.loaded["BuildingObjects/ISBuildIsoEntity"] = true
 end
 
-function Mock.fire(eventName)
-    for _, fn in ipairs(Mock.handlers[eventName] or {}) do fn() end
+function Mock.fire(eventName, ...)
+    for _, fn in ipairs(Mock.handlers[eventName] or {}) do fn(...) end
 end
 
 return Mock

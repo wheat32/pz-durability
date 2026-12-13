@@ -18,6 +18,7 @@ local ScriptScaling = require "DurableTools/ScriptScaling"
 
 local WearRefund = {
     state = {},          -- item id -> { cond, head, sharp, holes, seen, version }
+    hits = {},           -- held weapon id -> zombie hits since it last lost condition
     ticks = 0,
     PRUNE_EVERY_TICKS = 600,
     WORN_EVERY_TICKS = 10,
@@ -155,6 +156,22 @@ local function settle(player, item, before, after)
     return refunded
 end
 
+-- One line per lost point of a tool or weapon, so wear can be checked in console.txt
+-- against the wear chance: a weapon loses a point about once in (wear chance +
+-- Maintenance) hits, before any is given back.
+local function logWear(player, item, from, to, final)
+    local id = item:getID()
+    local hits = WearRefund.hits[id]
+    WearRefund.hits[id] = nil
+    local fullType = item:getFullType()
+    print(Config.LOG_PREFIX .. string.format(
+        "%s lost %d condition (%d -> %d of %d)%s; wear chance %d (vanilla %s), Maintenance %d; gave back %d",
+        fullType, from - to, from, to, item:getConditionMax(),
+        hits and string.format(" after %d hits", hits) or "",
+        item:getConditionLowerChance(), tostring(ScriptScaling.originals[fullType]),
+        player:getPerkLevel(Perks.Maintenance) or 0, final - to))
+end
+
 -- Record an item's wear, refunding any loss since the last time it was seen.
 function WearRefund.observe(player, item)
     if not item or not Config.isItemEligible(item) then return end
@@ -166,7 +183,11 @@ function WearRefund.observe(player, item)
 
     local after = readState(item)
     if before and player then
+        local worn = after.cond
         settle(player, item, before, after)
+        if worn < before.cond and not instanceof(item, "Clothing") then
+            logWear(player, item, before.cond, worn, after.cond)
+        end
     end
     after.seen = WearRefund.now()
     after.version = ScriptScaling.version
@@ -253,12 +274,34 @@ local function forEachPlayer(fn)
     end
 end
 
+-- Logged once when a tool comes into the hands, to show the wear chance in use.
+local function observeHeld(player, item)
+    local firstLook = WearRefund.state[item:getID()] == nil
+    WearRefund.observe(player, item)
+    if firstLook and WearRefund.state[item:getID()] ~= nil and not instanceof(item, "Clothing") then
+        local fullType = item:getFullType()
+        print(Config.LOG_PREFIX .. string.format("holding %s (condition %d of %d): wear chance %d (vanilla %s)",
+            fullType, item:getCondition(), item:getConditionMax(), item:getConditionLowerChance(),
+            tostring(ScriptScaling.originals[fullType])))
+    end
+end
+
 local function watchHands(player)
     if player:isDead() then return end
     local primary = player:getPrimaryHandItem()
     local secondary = player:getSecondaryHandItem()
-    if primary then WearRefund.observe(player, primary) end
-    if secondary and secondary ~= primary then WearRefund.observe(player, secondary) end
+    if primary then observeHeld(player, primary) end
+    if secondary and secondary ~= primary then observeHeld(player, secondary) end
+end
+
+-- Counts a player's weapon hits on zombies for the wear log (not shoves or stomps).
+function WearRefund.countHit(attacker, target, weapon)
+    if not WearRefund.isActive() or not attacker or not weapon then return end
+    if not instanceof(attacker, "IsoPlayer") or not instanceof(target, "IsoZombie") then return end
+    if attacker:isDoShove() then return end
+    local id = weapon:getID()
+    if WearRefund.state[id] == nil then return end
+    WearRefund.hits[id] = (WearRefund.hits[id] or 0) + 1
 end
 
 -- Worn gear wears more rarely (stomping in shoes, hits on armor that can't tear),
@@ -280,6 +323,7 @@ function WearRefund.prune()
     for id, entry in pairs(WearRefund.state) do
         if entry.seen < cutoff then
             WearRefund.state[id] = nil
+            WearRefund.hits[id] = nil
         end
     end
 end

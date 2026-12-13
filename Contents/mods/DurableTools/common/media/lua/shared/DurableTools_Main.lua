@@ -41,6 +41,10 @@ local function onTick()
     WearRefund.onTick()
 end
 
+Events.OnWeaponHitCharacter.Add(function(attacker, target, weapon)
+    pcall(WearRefund.countHit, attacker, target, weapon)
+end)
+
 local tickErrorLogged = false
 Events.OnTick.Add(function()
     local ok, err = pcall(onTick)
