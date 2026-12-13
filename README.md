@@ -1,9 +1,9 @@
-# Durable Tools
+# Durable Gear
 
-A Project Zomboid (Build 42) mod that makes tools, melee weapons, clothing and armor last longer, and longer still as your Maintenance skill grows.
+A Project Zomboid (Build 42) mod that makes tools, weapons, clothing and armor last longer, and longer still as your Maintenance skill grows. Its mod id is `DurableTools`, from when it only covered tools.
 
-- **Everyone:** tools last twice as long by default.
-- **Maintenance:** each level adds another 5% of tool life on top, so Maintenance 10 gives a further 1.5×. This stacks with the game's own Maintenance bonus.
+- **Everyone:** gear lasts twice as long by default.
+- **Maintenance:** each level adds another 5% of life on top, so Maintenance 10 gives a further 1.5×. This stacks with the game's own Maintenance bonus.
 - **Infinite durability:** an optional checkbox that stops tools and worn gear wearing out at all.
 - Works for crafting, building, combat, chopping, digging, foraging and smashing. Head condition and sharpness last longer too.
 - **Clothing and armor:** shoes, helmets and other worn gear lose condition more slowly too. Attacks that get through to you tear clothing exactly as in vanilla.
@@ -14,7 +14,7 @@ Requires Build 42.22 or later. Works in single-player and multiplayer.
 
 ## Sandbox options
 
-You'll find them under **Durable Tools** in the sandbox settings. You pick them when you create a world. In multiplayer, admins can change them later from the Admin Panel, and the mod picks up the new values within a few seconds.
+You'll find them under **Durable Gear** in the sandbox settings. You pick them when you create a world. In multiplayer, admins can change them later from the Admin Panel, and the mod picks up the new values within a few seconds.
 
 | Option | Default | What it does |
 | --- | --- | --- |
@@ -47,7 +47,7 @@ Every time you use a tool, the game rolls a 1-in-N chance to take a point of con
 
 ## Install for local testing
 
-Link the mod folder into your local mods folder, then enable **Durable Tools** in the Mods menu:
+Link the mod folder into your local mods folder, then enable **Durable Gear** in the Mods menu:
 
 ```bash
 ln -s "$PWD/Contents/mods/DurableTools" ~/Zomboid/mods/DurableTools

@@ -1,5 +1,5 @@
 {
-    "Sandbox_DurableTools": "Durable Tools",
+    "Sandbox_DurableTools": "Durable Gear",
     "Sandbox_DurableTools_InfiniteDurability": "Infinite Durability",
     "Sandbox_DurableTools_InfiniteDurability_tooltip": "When enabled, tools, weapons and worn gear never wear out: no lost condition, no dulling and no damaged heads. Overrides the multiplier and Maintenance bonus below. Items that are already damaged stay as they are, and clothing still gets holes from attacks.",
     "Sandbox_DurableTools_DurabilityMultiplier": "Durability Multiplier",

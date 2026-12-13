@@ -1,4 +1,4 @@
--- Durable Tools: wiring. See DurableTools/ScriptScaling.lua (everyone's multiplier),
+-- Durable Gear (mod id DurableTools): wiring. See DurableTools/ScriptScaling.lua (everyone's multiplier),
 -- DurableTools/WearRefund.lua (Maintenance bonus and worn gear) and
 -- DurableTools/HoleGuard.lua (fewer tears from blocked attacks).
 

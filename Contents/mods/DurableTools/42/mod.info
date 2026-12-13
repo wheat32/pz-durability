@@ -1,6 +1,6 @@
-name=Durable Tools
+name=Durable Gear
 id=DurableTools
 author=Nick
 modversion=1.0.0
 versionMin=42.22.0
-description=Tools and melee weapons last longer, and they last longer still as your Maintenance skill grows. Fully configurable in sandbox options.
+description=Tools, weapons, clothing and armor last longer, and longer still as your Maintenance skill grows. Clothing that blocks a zombie's attack tears less often. Optional infinite durability. Fully configurable in sandbox options.
