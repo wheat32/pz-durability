@@ -1,5 +1,7 @@
 name=Durable Gear
 id=DurableTools
+poster=poster.png
+icon=icon.png
 author=Nick
 modversion=1.0.0
 versionMin=42.22.0

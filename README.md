@@ -66,3 +66,17 @@ The engine smoke test boots a throwaway dedicated server with the mod and an in-
 ```bash
 PZ_DIR=/path/to/ProjectZomboid/projectzomboid tests/server_smoke.sh /tmp/pz-durable-tools-test
 ```
+
+The icon, poster and Workshop preview are drawn by `art/make_art.py` (needs Python 3 and `rsvg-convert`). Run it again after changing the drawing:
+
+```bash
+python3 art/make_art.py
+```
+
+## Publishing to the Steam Workshop
+
+The repository root is laid out as a Workshop item folder: `workshop.txt` (title, description, tags), `preview.png` and `Contents/mods/DurableTools`. Link it into the game's Workshop folder, then upload from the main menu with **Workshop → Create and update items**. Only `Contents/` and `preview.png` are uploaded. The first upload writes the new Workshop ID into `workshop.txt`, so commit that file afterwards.
+
+```bash
+ln -s "$PWD" ~/Zomboid/Workshop/DurableGear
+```
