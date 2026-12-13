@@ -1,3 +1,5 @@
+<p align="center"><img src="art/icon.png" width="128" alt="Durable Gear icon: a shield with a cog in front of a crossed wrench and hammer"></p>
+
 # Durable Gear
 
 A Project Zomboid (Build 42) mod that makes tools, weapons, clothing and armor last longer, and longer still as your Maintenance skill grows. Its mod id is `DurableTools`, from when it only covered tools.
@@ -71,12 +73,4 @@ The icon, poster and Workshop preview are drawn by `art/make_art.py` (needs Pyth
 
 ```bash
 python3 art/make_art.py
-```
-
-## Publishing to the Steam Workshop
-
-The repository root is laid out as a Workshop item folder: `workshop.txt` (title, description, tags), `preview.png` and `Contents/mods/DurableTools`. Link it into the game's Workshop folder, then upload from the main menu with **Workshop → Create and update items**. Only `Contents/` and `preview.png` are uploaded. The first upload writes the new Workshop ID into `workshop.txt`, so commit that file afterwards.
-
-```bash
-ln -s "$PWD" ~/Zomboid/Workshop/DurableGear
 ```
