@@ -48,6 +48,123 @@ local function meanLife(fullType, trials, useHead)
     return total / trials
 end
 
+local function setOption(name, value)
+    local sandbox = getSandboxOptions()
+    sandbox:set("DurableTools." .. name, value)
+    sandbox:toLua()
+end
+
+-- Checks for DurableTools/Compat.lua against whichever of those mods are loaded.
+local function compatChecks()
+    local Compat = require "DurableTools/Compat"
+    check("vehicle armor included by default", Config.includeVehicleArmor() == true)
+    local activeIds = {}
+    local mods = getActivatedMods()
+    for i = 0, mods:size() - 1 do activeIds[#activeIds + 1] = tostring(mods:get(i)) end
+    check("active mod ids readable", #activeIds > 0, table.concat(activeIds, ","))
+
+    local realRandom = WearRefund.random
+    local function withOptions(infinite, multiplier, fn)
+        setOption("InfiniteDurability", infinite)
+        setOption("DurabilityMultiplier", multiplier)
+        local ok, err = pcall(fn)
+        WearRefund.random = realRandom
+        setOption("InfiniteDurability", false)
+        setOption("DurabilityMultiplier", 2.0)
+        if not ok then check("compat check crashed: " .. tostring(err), false) end
+    end
+
+    local loaded = 0
+    for _, hook in ipairs(Compat.hooks) do
+        local hooked = hook.install()
+        if hooked then loaded = loaded + 1 end
+        print(PREFIX .. hook.label .. ": " .. (hooked and "hooked" or "not loaded"))
+    end
+
+    -- Corpse Plow Attachment: its real damageBlade on a stand-in blade.
+    if type(PlowBlade) == "table" then
+        local blade = { cond = 100, item = instanceItem("Base.CorpsePlowBlade") }
+        function blade:getCondition() return self.cond end
+        function blade:setCondition(c) self.cond = c end
+        function blade:getInventoryItem() return self.item end
+        function blade:getId() return "Blade" end
+        local vehicle = { transmitPartCondition = function() end }
+        withOptions(false, 2.0, function()
+            WearRefund.random = function() return 0.0 end
+            PlowBlade.damageBlade(vehicle, blade, 12, "self-test impact")
+            check("plow x2: every point given back", blade.cond == 100, blade.cond)
+            WearRefund.random = function() return 0.99 end
+            PlowBlade.damageBlade(vehicle, blade, 12, "self-test impact")
+            check("plow x2: no point given back", blade.cond == 90, blade.cond)
+        end)
+    end
+
+    -- tsarslib / SVU: only checkable as hooked here (the update needs a real vehicle).
+    if type(ATATuning2) == "table" then
+        check("vehicle protection update is still a function", type(ATATuning2.Update.Protection) == "function")
+    end
+
+    -- Knox Packs: the real chance for a full bag, with and without the hook.
+    if type(KnoxPacks) == "table" and type(KnoxPacks.Wear) == "table" then
+        local bag = instanceItem("KnoxPacks.KP_Bag_DayPack")
+        check("made a Knox Packs bag", bag ~= nil)
+        if bag then
+            local inv = bag:getItemContainer()
+            for _ = 1, 200 do
+                if inv:getContentsWeight() >= inv:getCapacity() then break end
+                inv:AddItem("Base.Plank")
+            end
+            withOptions(false, 2.0, function()
+                setOption("IncludeClothing", false)
+                local vanilla = KnoxPacks.Wear.chance(bag, 1)
+                setOption("IncludeClothing", true)
+                local ours = KnoxPacks.Wear.chance(bag, 1)
+                check("bag chance halved at x2", vanilla > 0 and math.abs(ours - vanilla / 2) < 1e-9,
+                    tostring(vanilla) .. " -> " .. tostring(ours))
+            end)
+        end
+    end
+
+    -- Timber! Chainsaw: its real applyWear on a real saw.
+    if type(CSB42) == "table" then
+        local saw = instanceItem(CSB42.FULLTYPE_OFF)
+        check("made a chainsaw", saw ~= nil)
+        if saw then
+            local start = saw:getCondition()
+            withOptions(true, 2.0, function()
+                CSB42.applyWear(saw, 12)
+                check("chainsaw: infinite durability keeps it whole", saw:getCondition() == start, saw:getCondition())
+            end)
+            withOptions(false, 1.0, function()
+                CSB42.applyWear(saw, 3)
+                check("chainsaw: x1 wears as the mod says", saw:getCondition() == start - 3, saw:getCondition())
+            end)
+        end
+    end
+
+    -- Neat Lockpicking: its real applyLockpickConsume on a real lockpick.
+    if type(NeatLockpick_Unlock) == "table" then
+        local made, player = pcall(function() return IsoPlayer.new(getCell()) end)
+        local pick = instanceItem("NeatLockpicking.Lockpick")
+        check("made a lockpick and a player", made and player ~= nil and pick ~= nil)
+        if made and player and pick then
+            player:getInventory():AddItem(pick)
+            local start = pick:getCondition()
+            withOptions(true, 2.0, function()
+                local used = NeatLockpick_Unlock.applyLockpickConsume(player, pick, true)
+                check("lockpick: infinite durability keeps it whole", used == true and pick:getCondition() == start,
+                    pick:getCondition())
+            end)
+            withOptions(false, 1.0, function()
+                NeatLockpick_Unlock.applyLockpickConsume(player, pick, true)
+                check("lockpick: x1 loses 1", pick:getCondition() == start - 1, pick:getCondition())
+            end)
+        end
+    end
+
+    print(PREFIX .. loaded .. " other mods hooked")
+end
+
 local function run()
     print(PREFIX .. "starting; isServer=" .. tostring(isServer()) .. " isClient=" .. tostring(isClient()))
 
@@ -181,6 +298,10 @@ local function run()
         check("player:syncVisuals() callable", synced, synced and "" or err)
     end
 
+    -- Other mods' own wear. With EXTRA_MOD_DIRS set, server_smoke.sh loads those mods
+    -- too, and their real functions run through the hooks here.
+    compatChecks()
+
     check("crafting hook installed", type(ISHandcraftAction) == "table" and type(ISHandcraftAction.performRecipe) == "function")
     check("building hook installed", type(ISBuildIsoEntity) == "table" and type(ISBuildIsoEntity.create) == "function")
 end
@@ -191,11 +312,6 @@ end
 
 -- Change sandbox settings the way the Admin Panel does, let the server tick, and
 -- check the mod re-applied them. Each stage waits 400 ticks (the mod checks every 300).
-local function setOption(name, value)
-    local sandbox = getSandboxOptions()
-    sandbox:set("DurableTools." .. name, value)
-    sandbox:toLua()
-end
 
 local stages = {
     {

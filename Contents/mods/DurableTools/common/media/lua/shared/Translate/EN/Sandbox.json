@@ -9,7 +9,9 @@
     "Sandbox_DurableTools_IncludeFirearms": "Include Firearms",
     "Sandbox_DurableTools_IncludeFirearms_tooltip": "When enabled, guns are covered too, by the longer or the infinite durability. Generators are never affected.",
     "Sandbox_DurableTools_IncludeClothing": "Include Clothing & Armor",
-    "Sandbox_DurableTools_IncludeClothing_tooltip": "When enabled, shoes, helmets, armor and other worn gear wear down more slowly too (or never, with infinite durability). Holes torn by attacks are not affected (see the next option), and neither is the chance of hurting your foot when stomping.",
+    "Sandbox_DurableTools_IncludeClothing_tooltip": "When enabled, shoes, helmets, armor, Knox Packs bags and other worn gear wear down more slowly too (or never, with infinite durability). Holes torn by attacks are not affected (see the next option), and neither is the chance of hurting your foot when stomping.",
     "Sandbox_DurableTools_FewerBlockedHoles": "Fewer Holes From Blocked Attacks",
-    "Sandbox_DurableTools_FewerBlockedHoles_tooltip": "When your clothing blocks a zombie's attack but would still tear, the multiplier and Maintenance bonus make the tear less likely, and infinite durability stops it. Attacks that get through always tear, and so does a spot with a patch. Needs Include Clothing & Armor."
+    "Sandbox_DurableTools_FewerBlockedHoles_tooltip": "When your clothing blocks a zombie's attack but would still tear, the multiplier and Maintenance bonus make the tear less likely, and infinite durability stops it. Attacks that get through always tear, and so does a spot with a patch. Needs Include Clothing & Armor.",
+    "Sandbox_DurableTools_IncludeVehicleArmor": "Include Vehicle Armor & Plows",
+    "Sandbox_DurableTools_IncludeVehicleArmor_tooltip": "When enabled, vehicle armor and plows from other mods wear down more slowly too (or never, with infinite durability): KI5 vehicle armor, bullbars, plows and protection from Standardized Vehicle Upgrades and Tsar's Common Library, and the Heavy Duty Plow from Corpse Plow Attachment. Uses the Durability Multiplier; the Maintenance bonus doesn't apply to vehicle parts."
 }

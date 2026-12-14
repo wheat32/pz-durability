@@ -11,6 +11,7 @@ Config.DEFAULTS = {
     IncludeFirearms = true,
     IncludeClothing = true,
     FewerBlockedHoles = true,
+    IncludeVehicleArmor = true,
 }
 
 local function clamp(value, low, high)
@@ -53,9 +54,14 @@ function Config.includeClothing()
     return Config.get("IncludeClothing") ~= false
 end
 
--- Fewer tears when clothing blocks a zombie's attack (single-player only for now).
+-- Fewer tears when clothing blocks a zombie's attack. See HoleGuard.lua.
 function Config.fewerBlockedHoles()
     return Config.get("FewerBlockedHoles") ~= false
+end
+
+-- Vehicle armor and plows from other mods. See Compat.lua.
+function Config.includeVehicleArmor()
+    return Config.get("IncludeVehicleArmor") ~= false
 end
 
 -- Which item definitions get their wear chance scaled. Clothing never does: a shoe's

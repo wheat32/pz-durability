@@ -1,6 +1,7 @@
 -- Durable Gear (mod id DurableTools): wiring. See DurableTools/ScriptScaling.lua (everyone's multiplier),
 -- DurableTools/WearRefund.lua (Maintenance bonus and worn gear) and
--- DurableTools/HoleGuard.lua (fewer tears from blocked attacks).
+-- DurableTools/HoleGuard.lua (fewer tears from blocked attacks) and DurableTools/Compat.lua
+-- (other mods' own wear: vehicle armor and plows, bags, a chainsaw, lockpicks).
 
 require "Entity/TimedActions/ISHandcraftAction"
 
@@ -8,11 +9,13 @@ local Config = require "DurableTools/Config"
 local ScriptScaling = require "DurableTools/ScriptScaling"
 local WearRefund = require "DurableTools/WearRefund"
 local HoleGuard = require "DurableTools/HoleGuard"
+local Compat = require "DurableTools/Compat"
 
 -- Sandbox settings are known once a world loads. Applying is idempotent, so it is
 -- hooked on every startup event a client, a server or single-player might see.
 local lastSettings = nil
 local function applyScaling()
+    Compat.install() -- other mods' wear functions, once their Lua has loaded
     local settings = tostring(Config.infiniteDurability()) .. "/" .. tostring(Config.durabilityMultiplier())
         .. "/" .. tostring(Config.includeFirearms()) .. "/" .. tostring(Config.includeClothing())
     if settings == lastSettings then return end

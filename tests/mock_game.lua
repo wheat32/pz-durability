@@ -213,6 +213,9 @@ function Mock.install()
         return "built"
     end
 
+    -- Other mods Durable Gear hooks into: absent unless a test sets them up.
+    PlowBlade, DAMN, ATATuning2, KnoxPacks, CSB42, NeatLockpick_Unlock = nil, nil, nil, nil, nil, nil
+
     -- Fresh copies of the mod's modules for every test.
     for name in pairs(package.loaded) do
         if name:find("^DurableTools") then package.loaded[name] = nil end

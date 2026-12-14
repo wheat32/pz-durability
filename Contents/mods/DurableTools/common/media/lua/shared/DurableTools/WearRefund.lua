@@ -173,8 +173,20 @@ local function logWear(player, item, from, to, final)
 end
 
 -- Record an item's wear, refunding any loss since the last time it was seen.
+-- Checks (item -> true) for items whose wear another hook handles in full (see
+-- ModWear.handleWearOf): Knox Packs bags and store lockpicks.
+WearRefund.skipChecks = {}
+
+function WearRefund.isSkipped(item)
+    for i = 1, #WearRefund.skipChecks do
+        local ok, skip = pcall(WearRefund.skipChecks[i], item)
+        if ok and skip then return true end
+    end
+    return false
+end
+
 function WearRefund.observe(player, item)
-    if not item or not Config.isItemEligible(item) then return end
+    if not item or not Config.isItemEligible(item) or WearRefund.isSkipped(item) then return end
     local id = item:getID()
     local before = WearRefund.state[id]
     if not before or before.version ~= ScriptScaling.version then
@@ -341,5 +353,9 @@ function WearRefund.onTick()
         WearRefund.prune()
     end
 end
+
+-- Shared with ModWear.
+WearRefund.rollPoints = rollPoints
+WearRefund.extraPoints = extraPoints
 
 return WearRefund

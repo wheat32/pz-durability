@@ -51,3 +51,11 @@ option DurableTools.FewerBlockedHoles
     page = DurableTools,
     translation = DurableTools_FewerBlockedHoles,
 }
+
+option DurableTools.IncludeVehicleArmor
+{
+    type = boolean,
+    default = true,
+    page = DurableTools,
+    translation = DurableTools_IncludeVehicleArmor,
+}

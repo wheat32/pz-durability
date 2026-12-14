@@ -751,6 +751,446 @@ test("through the game's tick: an undone tear isn't refunded twice", function()
 end)
 
 ---------------------------------------------------------------------------
+-- Other mods' own wear (DurableTools/Compat.lua)
+
+local function quietly(fn)
+    local realPrint = print
+    print = function() end
+    local ok, err = pcall(fn)
+    print = realPrint
+    if not ok then error(err, 2) end
+end
+
+local function captureLog(fn)
+    local messages = {}
+    local realPrint = print
+    print = function(msg) messages[#messages + 1] = tostring(msg) end
+    local ok, err = pcall(fn)
+    print = realPrint
+    if not ok then error(err, 2) end
+    return table.concat(messages, "\n")
+end
+
+-- Loads the mod, lets `installMods` set up stand-ins for other mods, then loads a world.
+local function compatSetup(sandbox, installMods)
+    local mod = loadMod()
+    if installMods then installMods() end
+    SandboxVars.DurableTools = sandbox or {}
+    quietly(function() Mock.fire("OnInitGlobalModData") end)
+    mod.Compat = require "DurableTools/Compat"
+    return mod
+end
+
+-- Only what a real VehiclePart has (no getConditionMax: that's on its item).
+local function vehiclePart(fullType, cond)
+    local item = {
+        getFullType = function() return fullType end,
+        getConditionMax = function() return 100 end,
+    }
+    local part = { cond = cond or 100, stats = 0, item = item }
+    function part:getCondition() return self.cond end
+    function part:setCondition(c) self.cond = math.max(0, math.min(100, c)) end
+    function part:getInventoryItem() return self.item end
+    function part:getId() return fullType end
+    function part:doInventoryItemStats() self.stats = self.stats + 1 end
+    return part
+end
+
+local function vehicle()
+    local v = { transmits = 0 }
+    function v:transmitPartCondition() self.transmits = self.transmits + 1 end
+    return v
+end
+
+-- Repeats `wearOnce` until `part` (or item) reaches `floor`; returns how many times.
+local function usesUntil(thing, floor, wearOnce)
+    local uses = 0
+    while thing.cond > floor and uses < 100000 do
+        wearOnce()
+        uses = uses + 1
+    end
+    return uses
+end
+
+local function averageUses(runs, seed, reset, thing, floor, wearOnce)
+    math.randomseed(seed)
+    local total = 0
+    quietly(function()
+        for _ = 1, runs do
+            reset()
+            total = total + usesUntil(thing, floor, wearOnce)
+        end
+    end)
+    return total / runs
+end
+
+test("other mods: nothing is hooked without them", function()
+    local mod = compatSetup()
+    for _, hook in ipairs(mod.Compat.hooks) do
+        eq(hook.install(), false, hook.label)
+    end
+end)
+
+-- Corpse Plow Attachment: all blade wear goes through PlowBlade.damageBlade, which
+-- divides by its toughness and rounds.
+local function installPlowMod()
+    PlowBlade = { TOUGHNESS = 1.15 }
+    function PlowBlade.damageBlade(vehicle, part, amount, why)
+        if not part or amount <= 0 then return end
+        amount = amount / PlowBlade.TOUGHNESS
+        local cond = part:getCondition()
+        local newCond = math.max(0, math.floor(cond - amount + 0.5))
+        if newCond == cond then return end
+        part:setCondition(newCond)
+        vehicle:transmitPartCondition(part)
+    end
+end
+
+local function plowContacts(sandbox, seed)
+    compatSetup(sandbox, installPlowMod)
+    local v, blade = vehicle(), vehiclePart("Base.CorpsePlowBlade")
+    return averageUses(40, seed, function() blade.cond = 100 end, blade, 0,
+        function() PlowBlade.damageBlade(v, blade, 1, "corpse contact") end)
+end
+
+test("plow: lasts twice as long by default", function()
+    near(plowContacts(nil, 21), 200, 12, "corpse contacts per blade")
+end)
+
+test("plow: lasts four times as long at 4x", function()
+    near(plowContacts({ DurabilityMultiplier = 4.0 }, 22), 400, 25, "corpse contacts per blade")
+end)
+
+test("plow: wears faster below 1.0", function()
+    eq(plowContacts({ DurabilityMultiplier = 0.5 }, 23), 50, "corpse contacts per blade")
+end)
+
+test("plow: unticking vehicle armor leaves it to the plow mod", function()
+    eq(plowContacts({ InfiniteDurability = true, IncludeVehicleArmor = false }, 24), 100, "corpse contacts")
+end)
+
+test("plow: infinite durability keeps it whole, synced and logged", function()
+    compatSetup({ InfiniteDurability = true }, installPlowMod)
+    local v, blade = vehicle(), vehiclePart("Base.CorpsePlowBlade")
+    local log = captureLog(function() PlowBlade.damageBlade(v, blade, 12, "hard impact") end)
+    eq(blade.cond, 100, "condition")
+    assert(blade.stats > 0 and v.transmits > 1, "restored condition was synced")
+    assert(log:find("Base.CorpsePlowBlade lost 10 condition (100 -> 90 of 100); gave back 10", 1, true), log)
+end)
+
+test("plow: odd arguments from its ash code don't break anything", function()
+    compatSetup({ InfiniteDurability = true }, installPlowMod)
+    local v, blade = vehicle(), vehiclePart("Base.CorpsePlowBlade")
+    quietly(function()
+        PlowBlade.damageBlade(v, 7, 0)
+        PlowBlade.damageBlade(v, nil, 5)
+        PlowBlade.damageBlade(nil, nil, 5)
+    end)
+    eq(blade.cond, 100, "condition")
+end)
+
+test("other mods: a mod loaded after this one is still hooked", function()
+    compatSetup({ InfiniteDurability = true })
+    installPlowMod()
+    quietly(function() for _ = 1, 300 do Mock.fire("OnTick") end end)
+    local v, blade = vehicle(), vehiclePart("Base.CorpsePlowBlade")
+    quietly(function() PlowBlade.damageBlade(v, blade, 12, "hard impact") end)
+    eq(blade.cond, 100, "condition")
+end)
+
+test("other mods: wrapped once however often install runs", function()
+    local mod = compatSetup({ InfiniteDurability = true }, installPlowMod)
+    quietly(function() for _ = 1, 5 do mod.Compat.install() end end)
+    local v, blade = vehicle(), vehiclePart("Base.CorpsePlowBlade")
+    local log = captureLog(function() PlowBlade.damageBlade(v, blade, 12, "hard impact") end)
+    local _, lines = log:gsub("lost 10 condition", "")
+    eq(lines, 1, "settled once")
+end)
+
+test("other mods: a function swapped out again gets wrapped again", function()
+    compatSetup({ InfiniteDurability = true }, installPlowMod)
+    installPlowMod() -- the plow mod replaces damageBlade with a fresh copy
+    quietly(function() for _ = 1, 300 do Mock.fire("OnTick") end end)
+    local v, blade = vehicle(), vehiclePart("Base.CorpsePlowBlade")
+    quietly(function() PlowBlade.damageBlade(v, blade, 12, "hard impact") end)
+    eq(blade.cond, 100, "condition")
+end)
+
+test("other mods: a hook that fails leaves the mod's own wear working", function()
+    compatSetup(nil, installPlowMod)
+    local ModWear = require "DurableTools/ModWear"
+    ModWear.settle = function() error("boom") end
+    local v, blade = vehicle(), vehiclePart("Base.CorpsePlowBlade")
+    local log = captureLog(function()
+        PlowBlade.damageBlade(v, blade, 12, "hard impact")
+        PlowBlade.damageBlade(v, blade, 12, "hard impact")
+    end)
+    eq(blade.cond, 80, "vanilla wear")
+    local _, lines = log:gsub("plow wear failed", "")
+    eq(lines, 1, "reported once")
+end)
+
+-- KI5 vehicles: armor scripts put a damaged part back and take points off the armor,
+-- both through DAMN.Armor:setPartCondition, which buffers the value for the server.
+local function installDamnlib()
+    DAMN = { Armor = { buffer = {} } }
+    function DAMN.Armor:setPartCondition(part, condition)
+        part:setCondition(condition)
+        self.buffer[part:getId()] = condition
+    end
+end
+
+local function armorHits(sandbox, seed)
+    compatSetup(sandbox, installDamnlib)
+    local bumper = vehiclePart("Base.69chargerBumperFront2")
+    return averageUses(40, seed, function() bumper.cond = 100 end, bumper, 0,
+        function() DAMN.Armor:setPartCondition(bumper, bumper:getCondition() - 1) end)
+end
+
+test("KI5 armor: lasts twice as long by default", function()
+    near(armorHits(nil, 31), 200, 12, "hits per bumper")
+end)
+
+test("KI5 armor: lasts four times as long at 4x", function()
+    near(armorHits({ DurabilityMultiplier = 4.0 }, 32), 400, 25, "hits per bumper")
+end)
+
+test("KI5 armor: unticking vehicle armor leaves it to the vehicle", function()
+    eq(armorHits({ InfiniteDurability = true, IncludeVehicleArmor = false }, 33), 100, "hits per bumper")
+end)
+
+test("KI5 armor: infinite durability, and the server gets the kept value", function()
+    compatSetup({ InfiniteDurability = true }, installDamnlib)
+    local bumper = vehiclePart("Base.69chargerBumperFront2")
+    quietly(function() DAMN.Armor:setPartCondition(bumper, 92) end)
+    eq(bumper.cond, 100, "condition")
+    eq(DAMN.Armor.buffer["Base.69chargerBumperFront2"], 100, "sent to the server")
+end)
+
+test("KI5 armor: putting a protected part back is left alone", function()
+    compatSetup({ DurabilityMultiplier = 4.0 }, installDamnlib)
+    local door = vehiclePart("Base.69chargerDoorFront", 40)
+    quietly(function() DAMN.Armor:setPartCondition(door, 85) end)
+    eq(door.cond, 85, "restored as the vehicle asked")
+end)
+
+-- tsarslib / SVU: a protection part's update takes 1 off it when the part it protects
+-- is below 80, and puts that part back to full.
+local function installTuning2(protected)
+    ATATuning2 = { Update = {} }
+    function ATATuning2.Update.Protection(vehicle, part, elapsedMinutes)
+        if part:getInventoryItem() and protected:getCondition() < 80 then
+            part:setCondition(part:getCondition() - 1)
+            vehicle:transmitPartCondition(part)
+            protected:setCondition(100)
+        end
+    end
+end
+
+local function bullbarHits(sandbox, seed, swapAfterLoad)
+    local hood = vehiclePart("Base.EngineDoor1")
+    compatSetup(sandbox, function() installTuning2(hood) end)
+    if swapAfterLoad then
+        installTuning2(hood) -- SVU swaps in its own version later
+        quietly(function() for _ = 1, 300 do Mock.fire("OnTick") end end)
+    end
+    local v, bullbar = vehicle(), vehiclePart("Base.ATA2BullbarPlow")
+    return averageUses(40, seed, function() bullbar.cond = 100 end, bullbar, 0, function()
+        hood.cond = 60
+        ATATuning2.Update.Protection(v, bullbar, 1)
+    end)
+end
+
+test("SVU protection: lasts twice as long by default", function()
+    near(bullbarHits(nil, 41), 200, 12, "hits per bullbar")
+end)
+
+test("SVU protection: still covered when SVU swaps in its own update", function()
+    near(bullbarHits({ DurabilityMultiplier = 4.0 }, 42, true), 400, 25, "hits per bullbar")
+end)
+
+test("SVU protection: unticking vehicle armor leaves it alone", function()
+    eq(bullbarHits({ InfiniteDurability = true, IncludeVehicleArmor = false }, 43), 100, "hits per bullbar")
+end)
+
+test("SVU protection: a part that came off isn't touched", function()
+    compatSetup({ InfiniteDurability = true }, function()
+        ATATuning2 = { Update = {} }
+        -- an update that drops the broken part on the ground as it wears out
+        function ATATuning2.Update.Protection(vehicle, part)
+            part:setCondition(part:getCondition() - 1)
+            part.item = nil
+        end
+    end)
+    local v, bullbar = vehicle(), vehiclePart("Base.ATA2BullbarPlow", 1)
+    quietly(function() ATATuning2.Update.Protection(v, bullbar, 1) end)
+    eq(bullbar.cond, 0, "left as the update left it")
+    eq(v.transmits, 0, "nothing sent")
+end)
+
+-- Knox Packs: a carried bag loses a point with chance KnoxPacks.Wear.chance(bag, move).
+local function installKnoxPacks()
+    KnoxPacks = { Wear = {} }
+    function KnoxPacks.wears(item) return item.knox == true end
+    function KnoxPacks.Wear.chance(bag, move) return 0.4 * move end
+end
+
+local function knoxBag(carrier)
+    local bag = Mock.Item(Mock.ScriptItem("KnoxPacks.Bag_KnoxRuck", { clc = 0, itemType = "container" }),
+        { class = "InventoryContainer", condMax = 50 })
+    bag.knox = true
+    function bag:getContainer() return { getCharacter = function() return carrier end } end
+    return bag
+end
+
+test("bags: wear chance divided by the multiplier and the carrier's Maintenance", function()
+    compatSetup(nil, installKnoxPacks)
+    near(KnoxPacks.Wear.chance(knoxBag(Mock.Player(0)), 1), 0.2, 1e-9, "x2, Maintenance 0")
+    near(KnoxPacks.Wear.chance(knoxBag(Mock.Player(10)), 1), 0.4 / 3, 1e-9, "x2 x 1.5 at Maintenance 10")
+    near(KnoxPacks.Wear.chance(knoxBag(nil), 1.5), 0.3, 1e-9, "no carrier found: multiplier only")
+end)
+
+test("bags: infinite durability means no wear, and clothing off means vanilla", function()
+    compatSetup({ InfiniteDurability = true }, installKnoxPacks)
+    eq(KnoxPacks.Wear.chance(knoxBag(Mock.Player(0)), 1), 0, "infinite")
+    SandboxVars.DurableTools = { IncludeClothing = false }
+    near(KnoxPacks.Wear.chance(knoxBag(Mock.Player(0)), 1), 0.4, 1e-9, "Include Clothing & Armor off")
+end)
+
+test("bags: a Knox bag in the hands isn't refunded a second time", function()
+    local mod = compatSetup({ MaintenanceBonusPerLevel = 50 }, installKnoxPacks)
+    local player = Mock.Player(10)
+    table.insert(Mock.players, player)
+    local bag = knoxBag(player)
+    player.primary = bag
+    mod.WearRefund.onTick()
+    math.randomseed(51)
+    for _ = 1, 20 do
+        bag.cond = bag.cond - 1
+        mod.WearRefund.onTick()
+    end
+    eq(bag.cond, 30, "every point lost stays lost")
+end)
+
+-- Timber! Chainsaw: CSB42.applyWear(item, amount) takes `amount` off a running saw.
+local function installChainsaw()
+    CSB42 = {}
+    function CSB42.applyWear(item, amount)
+        item.cond = math.max(0, item.cond - amount)
+    end
+end
+
+local function chainsaw()
+    return Mock.Item(Mock.ScriptItem("ChainsawB42.Chainsaw", { clc = 20 }), { condMax = 1000000 })
+end
+
+test("chainsaw: kill wear divided by the multiplier", function()
+    compatSetup({ DurabilityMultiplier = 4.0 }, installChainsaw)
+    local saw = chainsaw()
+    math.randomseed(61)
+    quietly(function() for _ = 1, 2000 do CSB42.applyWear(saw, 12) end end)
+    near((1000000 - saw.cond) / 2000, 3, 0.15, "points per kill")
+end)
+
+test("chainsaw: infinite durability, and fractions", function()
+    compatSetup({ InfiniteDurability = true }, installChainsaw)
+    local saw = chainsaw()
+    quietly(function() CSB42.applyWear(saw, 12) end)
+    eq(saw.cond, 1000000, "infinite")
+    SandboxVars.DurableTools = { DurabilityMultiplier = 4.0 }
+    quietly(function() CSB42.applyWear(saw, 0.5) end)
+    near(1000000 - saw.cond, 0.125, 1e-9, "a fraction is divided")
+end)
+
+-- Neat Lockpicking: a store lockpick loses 1 per use; at 1 it's used up, like bobby pins.
+local function installLockpicking()
+    NeatLockpick_Unlock = {}
+    function NeatLockpick_Unlock.isStoreLockpick(item)
+        return item:getFullType() == "NeatLockpicking.Lockpick"
+    end
+    function NeatLockpick_Unlock.applyLockpickConsume(player, item, sync)
+        if NeatLockpick_Unlock.isStoreLockpick(item) and item.cond > 1 then
+            item.cond = item.cond - 1
+            return true
+        end
+        item.usedUp = true
+        return true
+    end
+end
+
+local function lockpick(condMax)
+    return Mock.Item(Mock.ScriptItem("NeatLockpicking.Lockpick", { clc = 1, itemType = "normal" }),
+        { class = "InventoryItem", condMax = condMax or 101 })
+end
+
+local function picks(sandbox, maintenance, seed)
+    compatSetup(sandbox, installLockpicking)
+    local player, pick = Mock.Player(maintenance), lockpick()
+    return averageUses(40, seed, function() pick.cond = 101 end, pick, 1,
+        function() NeatLockpick_Unlock.applyLockpickConsume(player, pick, true) end)
+end
+
+test("lockpicks: last multiplier x Maintenance times as long", function()
+    near(picks(nil, 0, 71), 200, 12, "uses at x2")
+    near(picks(nil, 10, 72), 300, 18, "uses at x2, Maintenance 10")
+end)
+
+test("lockpicks: below 1.0 they cost extra, never below 1", function()
+    eq(picks({ DurabilityMultiplier = 0.5 }, 0, 73), 50, "uses")
+end)
+
+test("lockpicks: infinite durability, synced from a server", function()
+    compatSetup({ InfiniteDurability = true }, installLockpicking)
+    Mock.server = true
+    local pick = lockpick(5)
+    local result
+    quietly(function() result = NeatLockpick_Unlock.applyLockpickConsume(Mock.Player(0), pick, true) end)
+    eq(result, true, "used")
+    eq(pick.cond, 5, "condition")
+    eq(pick.syncs, 1, "client told its prediction was wrong")
+end)
+
+test("lockpicks: a multiplayer client only predicts, and bobby pins are left alone", function()
+    compatSetup({ InfiniteDurability = true }, installLockpicking)
+    Mock.client = true
+    local pick = lockpick(5)
+    NeatLockpick_Unlock.applyLockpickConsume(Mock.Player(0), pick, false)
+    eq(pick.cond, 4, "client prediction as the mod makes it")
+    Mock.client = false
+    local pin = Mock.Item(Mock.ScriptItem("Base.BobbyPin", { clc = 0, itemType = "normal" }), { class = "InventoryItem" })
+    NeatLockpick_Unlock.applyLockpickConsume(Mock.Player(0), pin, true)
+    eq(pin.usedUp, true, "bobby pin used up")
+    local worn = lockpick(5)
+    worn.cond = 1
+    NeatLockpick_Unlock.applyLockpickConsume(Mock.Player(0), worn, true)
+    eq(worn.usedUp, true, "last point: used up as usual")
+end)
+
+-- The vehicle armor checkbox shows only with a mod it covers.
+local function sandboxPageWith(activeMods)
+    Mock.install()
+    getActivatedMods = function() return Mock.ArrayList(activeMods) end
+    SettingsTable = { {}, { pages = { { name = "DurableTools", settings = {
+        { name = "DurableTools.FewerBlockedHoles" }, { name = "DurableTools.IncludeVehicleArmor" },
+    } } } } }
+    dofile("Contents/mods/DurableTools/common/media/lua/client/DurableTools_SandboxPage.lua")
+    local names = {}
+    for _, setting in ipairs(SettingsTable[2].pages[1].settings) do names[#names + 1] = setting.name end
+    return table.concat(names, ",")
+end
+
+test("sandbox page: vehicle armor hidden without a mod it covers", function()
+    eq(sandboxPageWith({ "DurableTools", "KnoxPacks" }), "DurableTools.FewerBlockedHoles", "page")
+end)
+
+test("sandbox page: vehicle armor shown with any mod it covers", function()
+    local both = "DurableTools.FewerBlockedHoles,DurableTools.IncludeVehicleArmor"
+    eq(sandboxPageWith({ "DurableTools", "\\PlowAttachment" }), both, "prefixed plow id")
+    eq(sandboxPageWith({ "damnlib" }), both, "KI5")
+    eq(sandboxPageWith({ "tsarslib", "StandardizedVehicleUpgrades3Core" }), both, "SVU")
+end)
+
+---------------------------------------------------------------------------
 -- Crafting, building and multiplayer
 
 test("crafting refunds wear on tools kept by the recipe, even if not held", function()

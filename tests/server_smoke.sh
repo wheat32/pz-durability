@@ -4,6 +4,11 @@
 # Everything is written under WORK_DIR; your own ~/Zomboid is not touched.
 #
 #   PZ_DIR=/path/to/ProjectZomboid/projectzomboid tests/server_smoke.sh [WORK_DIR]
+#
+# Set EXTRA_MOD_DIRS to a colon-separated list of other mods' folders (each the one
+# holding mod.info or its 42/ and common/ folders, e.g.
+# .../workshop/content/108600/3793663684/mods/PlowAttachment) to load those mods too,
+# requirements first, and check Durable Gear's hooks against their real code.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -22,8 +27,23 @@ cp -r "$REPO/Contents/mods/DurableTools" "$MOD"
 mkdir -p "$MOD/common/media/lua/server"
 cp "$REPO/tests/engine_selftest.lua" "$MOD/common/media/lua/server/DurableTools_SelfTest.lua"
 
-cat > "$WORK/Server/durtest.ini" <<'EOF'
-Mods=DurableTools
+MODS="DurableTools"
+IFS=':' read -r -a EXTRA <<< "${EXTRA_MOD_DIRS:-}"
+for dir in "${EXTRA[@]}"; do
+    [ -n "$dir" ] || continue
+    info=""
+    for candidate in "$dir"/mod.info "$dir"/42*/mod.info "$dir"/common/mod.info; do
+        if [ -f "$candidate" ]; then info="$candidate"; break; fi
+    done
+    [ -n "$info" ] || { echo "No mod.info in $dir" >&2; exit 2; }
+    id="$(grep -m1 '^id=' "$info" | cut -d= -f2 | tr -d '\r')"
+    rm -rf "$WORK/mods/$(basename "$dir")"
+    cp -r "$dir" "$WORK/mods/$(basename "$dir")"
+    MODS="$MODS;$id"
+done
+
+cat > "$WORK/Server/durtest.ini" <<EOF
+Mods=$MODS
 WorkshopItems=
 Map=Muldraugh, KY
 Public=false
